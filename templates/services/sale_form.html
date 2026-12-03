@@ -102,9 +102,9 @@
 {% endblock %}
 
 {% block content %}
-<div class="fixed inset-0 top-16 bg-white flex flex-col overflow-hidden">
+<div class="fixed inset-0 top-16 bg-white flex flex-col overflow-y-auto overscroll-contain lg:overflow-hidden">
     <!-- Cabeçalho (Fixo) -->
-    <div class="flex items-center justify-between px-6 py-3 border-b border-slate-200 shrink-0 bg-white z-20">
+    <div class="flex flex-wrap items-center justify-between gap-3 px-4 lg:px-6 py-3 border-b border-slate-200 shrink-0 bg-white z-20">
         <div class="flex items-center gap-3">
             <div class="bg-slate-900 text-white p-2 rounded-lg">
                 <i data-lucide="shopping-bag" class="w-5 h-5"></i>
@@ -128,7 +128,7 @@
                 </p>
             </div>
         </div>
-        <div class="flex items-center gap-3">
+        <div class="flex flex-wrap items-center gap-2 lg:gap-3">
             <a href="{% url 'sale_list' %}" class="px-4 py-2 text-xs font-semibold text-slate-600 hover:bg-slate-100 rounded-md transition-colors">Voltar</a>
 
             {% if is_detail %}
@@ -173,7 +173,7 @@
         </div>
     </div>
 
-    <form method="POST" id="sale-form" class="flex-1 flex flex-col min-h-0">
+    <form method="POST" id="sale-form" class="lg:flex-1 flex flex-col lg:min-h-0">
         {% csrf_token %}
         {% if not is_detail %}<input type="hidden" name="sale_number_preview" value="{{ preview_number_token }}">{% endif %}
         {{ formset.management_form }}
@@ -234,9 +234,9 @@
         </div>
 
         <!-- ABA 1: ITENS -->
-        <div id="tab-items" class="{% if form.errors and formset.is_valid and not 'client' in form.errors %}hidden{% endif %} flex-1 flex flex-col min-h-0">
+        <div id="tab-items" class="{% if form.errors and formset.is_valid and not 'client' in form.errors %}hidden{% endif %} lg:flex-1 flex flex-col lg:min-h-0">
             <!-- Info Cliente -->
-            <div class="grid grid-cols-1 md:grid-cols-12 gap-6 px-6 py-4 border-b border-slate-100 shrink-0 bg-slate-50/30">
+            <div class="grid grid-cols-1 md:grid-cols-12 gap-4 lg:gap-6 px-4 lg:px-6 py-4 border-b border-slate-100 shrink-0 bg-slate-50/30">
                 <div class="md:col-span-4">
                     <label class="block text-[10px] font-black text-slate-500 uppercase mb-2 ml-1 tracking-widest">Cliente / Consumidor</label>
                     <div class="relative">
@@ -299,13 +299,13 @@
             </div>
 
             <!-- Área de Itens -->
-            <div class="flex-1 flex flex-col min-h-0 lg:flex-row">
+            <div class="lg:flex-1 flex flex-col lg:min-h-0 lg:flex-row">
                 <!-- Busca e Lista -->
-                <div class="flex-1 flex flex-col border-r border-slate-200 min-h-0 bg-white">
-                    <div class="px-6 py-4 border-b border-slate-100 flex items-center justify-between shrink-0">
+                <div class="lg:flex-1 flex flex-col lg:border-r border-slate-200 lg:min-h-0 bg-white">
+                    <div class="px-4 lg:px-6 py-4 border-b border-slate-100 flex flex-wrap items-center justify-between gap-3 shrink-0">
                         <h2 class="text-[10px] font-black text-slate-400 uppercase tracking-[0.2em]">Carrinho de Compras</h2>
                         
-                        <div class="relative w-72">
+                        <div class="relative w-full sm:w-72">
                             <input type="text" id="product-search" autocomplete="off" placeholder="Buscar produto..." class="w-full pl-9 pr-4 py-2 text-xs border border-slate-200 rounded-full focus:ring-2 focus:ring-slate-900/5 focus:border-slate-400 outline-none transition-all">
                             <i data-lucide="search" class="absolute left-3 top-2.5 w-4 h-4 text-slate-400"></i>
                             <div id="search-results" class="absolute z-50 w-full mt-2 bg-white border border-slate-200 shadow-2xl rounded-xl hidden max-h-[400px] overflow-y-auto custom-scrollbar p-1">
@@ -338,8 +338,8 @@
                         </div>
                     </div>
 
-                    <div class="flex-1 overflow-y-auto custom-scrollbar">
-                        <table class="w-full text-left border-collapse">
+                    <div class="lg:flex-1 overflow-x-auto lg:overflow-y-auto custom-scrollbar">
+                        <table class="w-full min-w-[760px] text-left border-collapse">
                             <thead class="sticky top-0 bg-slate-50/95 backdrop-blur z-10">
                                 <tr class="text-[10px] font-bold text-slate-500 uppercase border-b border-slate-200">
                                     <th class="px-6 py-3 w-12 text-center">#</th>
@@ -419,8 +419,8 @@
                     </div>
 
                     <!-- Resumo Rápido -->
-                    <div class="p-6 bg-slate-900 text-white shrink-0 flex items-center justify-between">
-                        <div class="flex gap-8">
+                    <div class="p-4 lg:p-6 bg-slate-900 text-white shrink-0 flex flex-col sm:flex-row sm:items-center justify-between gap-4">
+                        <div class="flex flex-wrap gap-4 sm:gap-8">
                             <div>
                                 <span class="text-[10px] font-bold text-slate-400 uppercase tracking-widest block">Total Itens</span>
                                 <span id="display-subtotal-quick" class="text-xl font-bold">R$ 0,00</span>
@@ -437,7 +437,7 @@
                             </div>
                             {% endif %}
                         </div>
-                        <button type="button" onclick="switchTab('payment')" class="bg-white text-slate-900 px-6 py-3 rounded-xl font-black text-xs hover:bg-slate-100 transition-all flex items-center gap-2">
+                        <button type="button" onclick="switchTab('payment')" class="bg-white text-slate-900 px-6 py-3 rounded-xl font-black text-xs hover:bg-slate-100 transition-all flex items-center justify-center gap-2">
                             PROSSEGUIR PARA PAGAMENTO <i data-lucide="arrow-right" class="w-4 h-4"></i>
                         </button>
                     </div>
@@ -446,7 +446,7 @@
         </div>
 
         <!-- ABA 2: PAGAMENTO -->
-        <div id="tab-payment" class="hidden flex-1 flex flex-col min-h-0 bg-slate-50/50 p-8 overflow-y-auto custom-scrollbar">
+        <div id="tab-payment" class="hidden lg:flex-1 flex flex-col lg:min-h-0 bg-slate-50/50 p-4 lg:p-8 lg:overflow-y-auto custom-scrollbar">
             <div class="max-w-5xl mx-auto w-full space-y-8 pb-12">
                 
                 <!-- Configurações de Cobrança -->
@@ -489,7 +489,7 @@
         </div>
 
         <!-- ABA 3: FISCAL -->
-        <div id="tab-fiscal" class="hidden flex-1 flex flex-col min-h-0 bg-slate-50/50 p-8 overflow-y-auto custom-scrollbar">
+        <div id="tab-fiscal" class="hidden lg:flex-1 flex flex-col lg:min-h-0 bg-slate-50/50 p-4 lg:p-8 lg:overflow-y-auto custom-scrollbar">
             <div class="max-w-5xl mx-auto w-full space-y-8">
                 <div class="bg-white p-8 rounded-3xl shadow-sm border border-slate-200">
                     <h3 class="text-xs font-black text-slate-900 uppercase tracking-widest flex items-center gap-2 mb-8">
@@ -625,7 +625,7 @@
 
         <!-- ABA 4: DEVOLUÇÕES (apenas em modo detalhe) -->
         {% if is_detail %}
-        <div id="tab-returns" class="hidden flex-1 flex flex-col min-h-0 bg-slate-50/50 p-8 overflow-y-auto custom-scrollbar">
+        <div id="tab-returns" class="hidden lg:flex-1 flex flex-col lg:min-h-0 bg-slate-50/50 p-4 lg:p-8 lg:overflow-y-auto custom-scrollbar">
             <div class="max-w-5xl mx-auto w-full space-y-6">
 
                 {# Botão nova devolução #}
@@ -640,11 +640,11 @@
 
                 {# Tabela de devoluções #}
                 {% if refunds %}<div class="rounded-xl border border-amber-200 bg-amber-50 p-4"><h3 class="text-sm font-bold text-amber-900">Estornos vinculados</h3><div class="mt-2 space-y-1">{% for refund in refunds %}<p class="text-sm"><a class="font-semibold text-blue-700" href="{% url 'sale_refund_detail' refund.pk %}">Estorno #{{ refund.pk }}</a> · {{ refund.get_kind_display }} · R$ {{ refund.due_amount|floatformat:2 }} · {{ refund.status_label }}</p>{% endfor %}</div></div>{% endif %}
-                <div class="bg-white rounded-3xl shadow-sm border border-slate-200 overflow-hidden">
+                <div class="bg-white rounded-3xl shadow-sm border border-slate-200 overflow-x-auto">
                     <div class="px-8 py-5 border-b border-slate-100 bg-slate-50/50">
                         <h3 class="text-xs font-black text-slate-900 uppercase tracking-widest">Devoluções Registradas</h3>
                     </div>
-                    <table class="w-full text-left">
+                    <table class="w-full min-w-[640px] text-left">
                         <thead>
                             <tr class="text-[9px] font-black text-slate-400 uppercase tracking-widest border-b border-slate-100">
                                 <th class="px-6 py-4">#</th>
@@ -701,8 +701,8 @@
 
         <!-- RELATÓRIO (apenas em modo detalhe) -->
         {% if is_detail %}
-        <div id="tab-report" class="hidden flex-1 flex flex-col min-h-0 bg-slate-100">
-            <div class="flex items-center justify-between px-6 py-3 border-b border-slate-200 bg-white shrink-0">
+        <div id="tab-report" class="hidden lg:flex-1 flex flex-col lg:min-h-0 bg-slate-100">
+            <div class="flex flex-wrap items-center justify-between gap-2 px-4 lg:px-6 py-3 border-b border-slate-200 bg-white shrink-0">
                 <h3 class="text-xs font-black text-slate-900 uppercase tracking-widest flex items-center gap-2">
                     <i data-lucide="file-text" class="w-4 h-4"></i> Relatório da Venda (versão do cliente)
                 </h3>
@@ -711,7 +711,7 @@
                     <i data-lucide="download" class="w-4 h-4"></i> Abrir / Baixar PDF
                 </a>
             </div>
-            <iframe id="report-iframe" data-src="{% url 'sale_pdf' number=sale.number %}" class="flex-1 w-full border-0"></iframe>
+            <iframe id="report-iframe" data-src="{% url 'sale_pdf' number=sale.number %}" class="h-[75vh] lg:h-auto lg:flex-1 w-full border-0"></iframe>
         </div>
         {% endif %}
 
