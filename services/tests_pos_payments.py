@@ -267,6 +267,48 @@ class PosPixTests(PaymentFixtures, TestCase):
         self.assertTrue(response.json()['finalized'])
 
 
+class PosTotalRoundingTests(PaymentFixtures, TestCase):
+    """O total do servidor deve bater com o que o PDV mostra (arredondamento half-up por item)."""
+
+    def cash_payload(self, amount, quantity, price='3.33', discount='0'):
+        self.product.default_unit_price = Decimal(price)
+        self.product.save()
+        return self.payload(
+            items=[{'product_id': self.product.pk, 'quantity': quantity, 'discount': discount}],
+            payments=[{'method_id': self.cash.pk, 'amount': amount, 'tendered': amount}],
+        )
+
+    def test_fractional_quantity_rounds_item_half_up(self):
+        # 1,5 x 3,33 = 4,995 -> 5,00 (igual ao que o PDV exibe)
+        sale = start_checkout(self.cash_payload('5.00', '1.5'), self.user)
+        self.assertEqual(sale.total_amount, Decimal('5.00'))
+        self.assertEqual(sale.status, 'FINALIZADA')
+
+    def test_half_cent_item_rounds_up_not_to_even(self):
+        # 0,5 x 0,05 = 0,025 -> half-up 0,03 (half-even daria 0,02)
+        sale = start_checkout(self.cash_payload('0.03', '0.5', price='0.05'), self.user)
+        self.assertEqual(sale.total_amount, Decimal('0.03'))
+
+    def test_quantity_with_three_decimals_is_rounded_to_two(self):
+        # 0,333 -> 0,33 ; 0,33 x 3,33 = 1,0989 -> 1,10
+        sale = start_checkout(self.cash_payload('1.10', '0.333'), self.user)
+        self.assertEqual(sale.items.get().quantity, Decimal('0.33'))
+        self.assertEqual(sale.total_amount, Decimal('1.10'))
+
+    def test_mismatch_message_shows_paid_and_total(self):
+        with self.assertRaisesMessage(ValueError, '(R$ 4,99) deve ser igual ao total da venda (R$ 5,00)'):
+            start_checkout(self.cash_payload('4.99', '1.5'), self.user)
+
+    def test_draft_payload_uses_current_product_price(self):
+        start = self.post('pos_save_sale', self.payload(payments=[], action='suspend'))
+        self.assertEqual(start.status_code, 200)
+        self.product.default_unit_price = Decimal('170')
+        self.product.save()
+        response = self.client.get(reverse('pos_home'))
+        drafts = response.context['draft_payloads']
+        self.assertEqual(drafts[0]['items'][0]['price'], '170.00')
+
+
 class PublicPaymentChannelTests(PaymentFixtures, TestCase):
     def setUp(self):
         super().setUp()

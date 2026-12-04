@@ -1,6 +1,6 @@
 import json
 from datetime import timedelta
-from decimal import Decimal, InvalidOperation
+from decimal import ROUND_HALF_UP, Decimal, InvalidOperation
 
 from django.contrib import messages
 from django.core.exceptions import ValidationError
@@ -33,7 +33,7 @@ def _can_manage(user):
 
 def _money(value, default='0'):
     try:
-        amount = Decimal(str(value if value not in (None, '') else default).replace(',', '.')).quantize(Decimal('0.01'))
+        amount = Decimal(str(value if value not in (None, '') else default).replace(',', '.')).quantize(Decimal('0.01'), rounding=ROUND_HALF_UP)
         if not amount.is_finite():
             raise ValueError('Valor monetário inválido.')
         return amount
@@ -75,7 +75,9 @@ def pos_home(request):
         'uses_default_pos_client': sale.uses_default_pos_client,
         'discount': str(sale.discount), 'surcharge': str(sale.surcharge),
         'items': [{'product_id': i.product_id, 'variant_id': i.variant_id, 'name': str(i.variant or i.product),
-                   'quantity': str(i.quantity), 'price': str(i.unit_price), 'discount': str(i.discount)} for i in sale.items.all()],
+                   'quantity': str(i.quantity), 'discount': str(i.discount),
+                   # Preço atual: _save_cart recria os itens com ele ao salvar/finalizar.
+                   'price': str(i.product.default_unit_price + (i.variant.additional_price if i.variant else Decimal('0')))} for i in sale.items.all()],
     } for sale in drafts]
     sale_settings = SaleSettings.get()
     return render(request, 'services/pos/index.html', {
@@ -197,7 +199,8 @@ def _save_cart(payload, session, user, finalize):
     payments = payload.get('payments') or []
     applied_total = sum((_money(p.get('amount')) for p in payments), Decimal('0'))
     if applied_total != total:
-        raise ValueError('A soma das formas de pagamento deve ser igual ao total da venda.')
+        from services.pos_payments import payment_sum_error
+        raise ValueError(payment_sum_error(applied_total, total))
     installments = []
     resolved = []
     for row in payments:

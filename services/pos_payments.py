@@ -24,6 +24,15 @@ WAIT = PaymentMethod.PosBehavior.WAIT_GATEWAY
 PENDING = Sale.Status.AGUARDANDO_PAGAMENTO
 
 
+def _brl(value):
+    return f'R$ {value:,.2f}'.replace(',', 'X').replace('.', ',').replace('X', '.')
+
+
+def payment_sum_error(paid, total):
+    return (f'A soma das formas de pagamento ({_brl(paid)}) deve ser igual '
+            f'ao total da venda ({_brl(total)}).')
+
+
 def lock_sale(sale_id):
     """Call within atomic; also serializes checkout with cash closing."""
     session_id = Sale.objects.values_list('cash_session_id', flat=True).get(pk=sale_id)
@@ -106,8 +115,9 @@ def start_checkout(payload, user):
         raise ValueError('Conclua o recebimento pendente antes de iniciar outra venda.')
     sale = _save_cart(payload, session, user, False)
     rows = [resolve_payment(row, sale.client) for row in payload.get('payments', [])]
-    if not rows or sum((r[1] for r in rows), Decimal('0')) != sale.total_amount:
-        raise ValueError('A soma das formas de pagamento deve ser igual ao total da venda.')
+    paid = sum((r[1] for r in rows), Decimal('0'))
+    if not rows or paid != sale.total_amount:
+        raise ValueError(payment_sum_error(paid, sale.total_amount))
     sale.pos_checkout_key, sale.status = key, PENDING
     sale.save(update_fields=['pos_checkout_key', 'status', 'updated_at'])
     if Billing.objects.filter(sale=sale).exists():
