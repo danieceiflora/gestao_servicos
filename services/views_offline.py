@@ -2,6 +2,7 @@ from django.shortcuts import render, get_object_or_404
 from django.http import JsonResponse
 from django.contrib.auth.decorators import login_required
 from django.utils import timezone
+from django.utils.dateparse import parse_datetime
 from .models import (
     Professional, ServiceOrderTask, ServiceOrder, Client, Property,
     Service, Product, ChecklistTemplate, ServiceChecklistItem,
@@ -17,6 +18,7 @@ from .utils_media import (
     cleanup_processed_media,
 )
 from .utils.finance import create_billing_for_os
+from .payment_fees import apply_receipt_fees, receipt_quote, set_installment_surcharge
 from integracoes.models import SystemConfig
 from django.conf import settings
 from django.core.files import File
@@ -24,8 +26,8 @@ from .models import ServiceMedia, ChecklistResponseMedia
 import os
 import uuid
 import json
-from decimal import Decimal
-from django.db.models import Q, Sum
+from decimal import Decimal, InvalidOperation
+from django.db.models import Sum
 
 import calendar as _cal
 from datetime import date as _date
@@ -321,6 +323,8 @@ def api_tecnico_bootstrap(request):
                 {
                     'id': pm.id,
                     'descricao': pm.descricao,
+                    'customer_fee_percent': str(pm.customer_fee_percent),
+                    'customer_fee_fixed': str(pm.customer_fee_fixed),
                 } for pm in payment_methods
             ],
             'billings': ([
@@ -399,6 +403,39 @@ def api_tecnico_sync_pull(request):
     # Futuramente podemos filtrar por updated_at > since
     return api_tecnico_bootstrap(request)
 
+def _offline_payment_method(payment_data):
+    """Método escolhido no app: id, depois descrição (apps antigos só enviam o nome)."""
+    methods = PaymentMethod.objects.all()
+    method_id = str(payment_data.get('method_id') or '')
+    found = methods.filter(pk=method_id).first() if method_id.isdigit() else None
+    name = payment_data.get('method') or ''
+    # O último recurso evita perder o registro de um dinheiro já recebido.
+    return (found or methods.filter(descricao__iexact=name).order_by('-ativo', 'pk').first()
+            or methods.filter(ativo=True).order_by('pk').first())
+
+
+def _offline_customer_fee(installment, method, amount, declared):
+    """Confere a taxa que o app cobrou em campo e a inclui na parcela.
+
+    O dinheiro já foi recebido, possivelmente offline e com um cadastro antigo:
+    registra o que o cliente pagou e deixa a divergência anotada para revisão.
+    """
+    try:
+        charged = Decimal(str(declared or 0)).quantize(Decimal('0.01'))
+    except InvalidOperation:
+        charged = Decimal('0.00')
+    charged = max(charged, Decimal('0.00'))
+    adjustable = receipt_quote(installment)['adjustable']
+    expected, = apply_receipt_fees(installment, [(method, amount)])
+    if charged != expected:
+        if adjustable:
+            set_installment_surcharge(installment, installment.customer_surcharge + charged - expected)
+        note = (f'Conferir taxa do pagamento: o app do técnico cobrou R$ {charged} '
+                f'e o cálculo do servidor é R$ {expected} ({method.descricao}).')
+        installment.notes = f'{installment.notes}\n{note}' if installment.notes else note
+    return charged
+
+
 @login_required
 def api_tecnico_sync_push(request):
     """
@@ -466,7 +503,8 @@ def api_tecnico_sync_push(request):
                 elif change_type == 'TASK_FINISH':
                     finish_data = payload.get('data', {})
                     task.status = ServiceOrderTask.TaskStatus.CONCLUIDO
-                    task.finished_at = payload.get('finished_at') or timezone.now()
+                    # O app envia texto ISO; o registro do pagamento abaixo precisa de datetime.
+                    task.finished_at = parse_datetime(payload.get('finished_at') or '') or timezone.now()
                     task.customer_name = finish_data.get('customer_name')
                     
                     # Trata Assinatura Base64
@@ -509,10 +547,8 @@ def api_tecnico_sync_push(request):
                                 # Garante a existência da cobrança centralizada
                                 billing = create_billing_for_os(task.service_order)
                                 
-                                # Tenta mapear o método de pagamento (CASH, PIX, etc. vindo do mobile)
-                                payment_method = PaymentMethod.objects.filter(
-                                    Q(descricao__iexact=method_code) | Q(ativo=True)
-                                ).first()
+                                payment_method = _offline_payment_method(payment_data)
+                                customer_fee = Decimal('0.00')
 
                                 # Registra o pagamento sem sobrescrever o valor da parcela
                                 installment = billing.installments.filter(
@@ -520,13 +556,16 @@ def api_tecnico_sync_push(request):
                                 ).first()
                                 if installment and payment_method:
                                     from .models import SalePayment
+                                    customer_fee = _offline_customer_fee(
+                                        installment, payment_method, amount, payment_data.get('customer_fee'),
+                                    )
                                     SalePayment.objects.create(
                                         os=task.service_order,
                                         installment=installment,
                                         metodo_pagamento=payment_method,
-                                        valor_bruto=amount,
+                                        valor_bruto=amount + customer_fee,
                                         valor_tarifa=Decimal('0.00'),
-                                        valor_liquido=amount,
+                                        valor_liquido=amount + customer_fee,
                                         data_pagamento=task.finished_at or timezone.now(),
                                         data_previsao=(task.finished_at or timezone.now()).date(),
                                     )
@@ -554,7 +593,10 @@ def api_tecnico_sync_push(request):
                                     paid_at=task.finished_at or timezone.now(),
                                     received_by=professional,
                                     status=ServicePayment.PaymentStatus.CONFIRMADO, # Técnico recebeu na mão
-                                    notes=f"[Sinc Centralizado]: Vinculado à Cobrança #{billing.number}"
+                                    # `amount` abate o saldo da OS, que não inclui a taxa do pagamento.
+                                    notes=f"[Sinc Centralizado]: Vinculado à Cobrança #{billing.number}" + (
+                                        f" — mais R$ {customer_fee} de taxa do pagamento" if customer_fee else ""
+                                    )
                                 )
                         except Exception as pay_err:
                             print(f"Erro ao salvar faturamento centralizado offline: {pay_err}")

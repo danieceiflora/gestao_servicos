@@ -1,7 +1,8 @@
 from datetime import date as date_type, timedelta
 from decimal import Decimal
 from django.utils import timezone
-from ..models import Billing, Installment, SystemConfig
+from ..models import Billing, Installment, PaymentMethod, SystemConfig
+from ..payment_fees import customer_fees
 
 
 def _get_due_date(charge_config=None):
@@ -127,7 +128,17 @@ def parse_installments_from_post(request):
     return installments_data
 
 
-def create_billing_for_task(task, charge_config=None):
+def resolve_customer_fees(installments_data, charge_config=None, waive=False):
+    """[(método, taxa)] de cada parcela informada sem taxa, já considerando o método
+    padrão da regra de cobrança."""
+    ids = [resolve_installment_payment_method_id(d.get('payment_method_id'), charge_config)
+           for d in installments_data]
+    methods = PaymentMethod.objects.in_bulk([pk for pk in ids if pk])
+    parts = [(methods.get(pk), d['amount']) for pk, d in zip(ids, installments_data)]
+    return [(method, fee) for (method, _), fee in zip(parts, customer_fees(parts, waive=waive))]
+
+
+def create_billing_for_task(task, charge_config=None, waive_customer_fee=False):
     """
     Gera um Billing vinculado a uma etapa concluída (EXECUCAO, GARANTIA ou RETORNO).
     Aplica task.discount como desconto da cobrança.
@@ -149,12 +160,17 @@ def create_billing_for_task(task, charge_config=None):
     if charge_config is None:
         charge_config = resolve_charge_config_for_payment_method(task.preferred_payment_method)
 
+    [(method, fee)] = resolve_customer_fees(
+        [{'amount': net_value, 'payment_method_id': task.preferred_payment_method_id}],
+        charge_config, waive_customer_fee,
+    )
+
     billing = Billing.objects.create(
         client=task.service_order.client_property.client,
         service_order=task.service_order,
         task=task,
         charge_config=charge_config,
-        total_amount=value,
+        total_amount=value + fee,
         discount=discount,
         status=Billing.Status.PENDENTE
     )
@@ -167,10 +183,9 @@ def create_billing_for_task(task, charge_config=None):
         billing=billing,
         installment_number=1,
         due_date=due_date,
-        amount=net_value,
-        payment_method_id=resolve_installment_payment_method_id(
-            task.preferred_payment_method_id, charge_config
-        ),
+        amount=net_value + fee,
+        customer_surcharge=fee,
+        payment_method=method,
         status=Installment.Status.PENDENTE,
         **snapshot,
     )
@@ -207,11 +222,25 @@ def create_billing_for_os(service_order):
     return billing
 
 
-def create_billing_for_sale(sale, installments_data=None, charge_config=None):
+def create_billing_for_sale(sale, installments_data=None, charge_config=None, waive_customer_fee=False):
     """
     Gera um Billing e parcelas para uma venda.
-    installments_data: lista de dicts [{'due_date': date, 'amount': decimal, 'payment_method_id': id}]
+    installments_data: lista de dicts [{'due_date': date, 'amount': decimal, 'payment_method_id': id}],
+    com valores SEM a taxa do método. A taxa é somada aqui às parcelas e ao total da venda.
     """
+    # total_amount já é líquido de desconto; só a taxa anterior precisa sair.
+    base_total = sale.total_amount - sale.payment_surcharge
+    if not installments_data:
+        installments_data = [{'due_date': _get_due_date(charge_config), 'amount': base_total}]
+    fees = resolve_customer_fees(installments_data, charge_config, waive_customer_fee)
+
+    sale.payment_surcharge = sum((fee for _, fee in fees), Decimal('0.00'))
+    sale.total_amount = base_total + sale.payment_surcharge
+    # update(): esta função roda dentro do post_save da própria venda.
+    type(sale).objects.filter(pk=sale.pk).update(
+        payment_surcharge=sale.payment_surcharge, total_amount=sale.total_amount,
+    )
+
     if hasattr(sale, 'billing'):
         sale.billing.installments.all().delete()
         billing = sale.billing
@@ -229,33 +258,17 @@ def create_billing_for_sale(sale, installments_data=None, charge_config=None):
             status=Billing.Status.PENDENTE
         )
 
-    if installments_data:
-        apply_discount = resolve_apply_discount(charge_config, installment_count=len(installments_data))
-        for i, data in enumerate(installments_data, 1):
-            snapshot = installment_charge_snapshot(charge_config, data['due_date'], apply_discount)
-            Installment.objects.create(
-                billing=billing,
-                installment_number=i,
-                due_date=data['due_date'],
-                amount=data['amount'],
-                payment_method_id=resolve_installment_payment_method_id(
-                    data.get('payment_method_id'), charge_config
-                ),
-                status=Installment.Status.PENDENTE,
-                **snapshot,
-            )
-    else:
-        due_date = _get_due_date(charge_config)
-        apply_discount = resolve_apply_discount(charge_config, installment_count=1)
-        snapshot = installment_charge_snapshot(charge_config, due_date, apply_discount)
+    apply_discount = resolve_apply_discount(charge_config, installment_count=len(installments_data))
+    for i, (data, (method, fee)) in enumerate(zip(installments_data, fees), 1):
         Installment.objects.create(
             billing=billing,
-            installment_number=1,
-            due_date=due_date,
-            amount=sale.total_amount - sale.discount,
-            payment_method_id=resolve_installment_payment_method_id(None, charge_config),
+            installment_number=i,
+            due_date=data['due_date'],
+            amount=data['amount'] + fee,
+            customer_surcharge=fee,
+            payment_method=method,
             status=Installment.Status.PENDENTE,
-            **snapshot,
+            **installment_charge_snapshot(charge_config, data['due_date'], apply_discount),
         )
 
     return billing

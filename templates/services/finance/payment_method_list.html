@@ -39,6 +39,11 @@
                         <td class="px-6 py-4">
                             <div class="font-medium text-slate-900">{{ method.descricao }}</div>
                             <div class="text-xs text-slate-400">SEFAZ: {{ method.codigo_sefaz }}</div>
+                            {% if method.cobra_taxa_cliente %}
+                            <div class="mt-1 inline-flex rounded-md bg-amber-50 px-2 py-0.5 text-xs font-medium text-amber-700 ring-1 ring-inset ring-amber-600/20">
+                                Cliente paga +{% if method.taxa_cliente_percentual %} {{ method.taxa_cliente_percentual }}%{% endif %}{% if method.taxa_cliente_percentual and method.taxa_cliente_fixa %} +{% endif %}{% if method.taxa_cliente_fixa %} R$ {{ method.taxa_cliente_fixa|money_br }}{% endif %}
+                            </div>
+                            {% endif %}
                             <div class="text-xs text-slate-500">Link público: {{ method.public_billing_enabled|yesno:"Sim,Não" }} · PDV: {{ method.get_pos_behavior_display }}</div>
                         </td>
                         <td class="px-6 py-4 text-center">

@@ -476,6 +476,7 @@
                         <div class="bg-slate-50 rounded-2xl p-4 flex flex-col justify-center items-end">
                             <span class="text-[10px] font-bold text-slate-400 uppercase tracking-widest block">Total Líquido</span>
                             <span id="display-total-final" class="text-3xl font-black text-slate-900">R$ 0,00</span>
+                            <span id="display-customer-fee" class="hidden text-xs font-semibold text-amber-700"></span>
                         </div>
                     </div>
                 </div>
@@ -785,9 +786,7 @@
     function updateCommission() {
         const commInput = document.getElementById('id_commission_rate');
         if (!commInput) return;
-        const totalStr = document.getElementById('display-total-quick')?.textContent
-            ?.replace('R$ ', '').replace(/\./g, '').replace(',', '.') || '0';
-        const total = parseFloat(totalStr) || 0;
+        const total = globalTotal;  // Sem a taxa do pagamento, que não é receita de venda.
         const rate = parseFloat(commInput.value || 0);
         const commission = total * rate / 100;
         const fmted = commission.toLocaleString('pt-BR', {minimumFractionDigits: 2});
@@ -989,6 +988,16 @@
 
     let globalTotal = 0;
     window.getBillingRefValue = () => globalTotal;
+    let customerFeeTotal = 0;
+    function showGrandTotal() {
+        const total = formatBRL(globalTotal + customerFeeTotal);
+        document.getElementById('display-total-quick').textContent = total;
+        document.getElementById('display-total-final').textContent = total;
+        const line = document.getElementById('display-customer-fee');
+        line.classList.toggle('hidden', !customerFeeTotal);
+        line.textContent = `Inclui taxa do pagamento: ${formatBRL(customerFeeTotal)}`;
+    }
+    window.onCustomerFeeChange = fee => { customerFeeTotal = fee; showGrandTotal(); updateCommission(); };
 
     function updateTotals() {
         let subtotal = 0;
@@ -1035,8 +1044,7 @@
         globalTotal = Math.max(0, subtotal - globalDiscount + globalSurcharge);
 
         document.getElementById('display-subtotal-quick').textContent = formatBRL(subtotal);
-        document.getElementById('display-total-quick').textContent = formatBRL(globalTotal);
-        document.getElementById('display-total-final').textContent = formatBRL(globalTotal);
+        showGrandTotal();
 
         noItemsMsg.classList.toggle('hidden', rows.length > 0);
         updateCommission();
@@ -1081,6 +1089,7 @@
             const row = window.billingPanel.addRow(undefined, '{{ inst.due_date }}', {{ inst.method_id|default:'null' }});
             const amtInput = row.querySelector('.installment-amount');
             amtInput.value = '{{ inst.amount|stringformat:".2f" }}'.replace('.', ',');
+            {% if is_detail and not can_edit %}row.dataset.recordedFee = '{{ inst.fee|stringformat:".2f" }}';{% endif %}
         })();
         {% endfor %}
         window.billingPanel.recalcSum();

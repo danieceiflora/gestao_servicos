@@ -14,7 +14,7 @@ from django.db import transaction
 from django.utils import timezone
 from .models import (
     Product, StockMovement, ImportHistory, ImportItem, ProductCategory,
-    Supplier, PurchaseInvoice, PurchaseInvoiceItem,
+    Supplier, PurchaseInvoice, PurchaseInvoiceItem, ProductBulkEdit,
 )
 from integracoes.models import SystemConfig
 from .forms import (
@@ -27,6 +27,7 @@ from .utils_nfe_import import (
     _update_product_fiscal,
 )
 from .utils_product_import import parse_bling_rows
+from .utils.product_bulk import filter_products
 
 class ManagerRequiredMixin(UserPassesTestMixin):
     def test_func(self):
@@ -69,27 +70,9 @@ class ProductListView(LoginRequiredMixin, ListView):
     paginate_by = 20
 
     def get_queryset(self):
-        queryset = Product.objects.select_related('category', 'last_import').all()
-        search = self.request.GET.get('search')
-        category = self.request.GET.get('category')
-        status = self.request.GET.get('status')
-        source = self.request.GET.get('source')
-        if search:
-            queryset = queryset.filter(
-                Q(name__icontains=search) |
-                Q(code__icontains=search)
-            )
-        if category:
-            queryset = queryset.filter(category_id=category)
-        if source in Product.RegistrationSource.values:
-            queryset = queryset.filter(registration_source=source)
-        if status == 'low':
-            queryset = queryset.filter(current_stock__gt=0, current_stock__lte=F('min_stock'))
-        elif status == 'zero':
-            queryset = queryset.filter(current_stock__lte=0)
-        elif status == 'ok':
-            queryset = queryset.filter(current_stock__gt=F('min_stock'))
-        return queryset
+        return filter_products(
+            self.request.GET, Product.objects.select_related('category', 'last_import'),
+        )
 
     def get_context_data(self, **kwargs):
         context = super().get_context_data(**kwargs)
@@ -232,6 +215,10 @@ def product_stock_history(request, pk):
         'import_history', 'import_history__user'
     ).order_by('-import_history__completed_at', '-created_at')
 
+    bulk_items = product.bulk_edit_items.exclude(
+        bulk_edit__status=ProductBulkEdit.Status.PREVIA
+    ).select_related('bulk_edit', 'bulk_edit__user').order_by('-bulk_edit__applied_at', 'pk')[:100]
+
     date_from = request.GET.get('date_from')
     date_to = request.GET.get('date_to')
     mov_type = request.GET.get('type')
@@ -265,6 +252,7 @@ def product_stock_history(request, pk):
         'chart_labels': chart_labels,
         'chart_data': chart_data,
         'import_items': import_items,
+        'bulk_items': bulk_items,
     }
     return render(request, 'services/product_stock_history.html', context)
 

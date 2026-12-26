@@ -147,6 +147,9 @@
                             {% if billing.discount > 0 %}
                                 <p class="text-[9px] text-red-500 font-bold">- R$ {{ billing.discount|floatformat:2 }} desc.</p>
                             {% endif %}
+                            {% if billing.customer_surcharge > 0 %}
+                                <p class="text-[9px] text-amber-700 font-bold">inclui R$ {{ billing.customer_surcharge|floatformat:2 }} de taxa</p>
+                            {% endif %}
                         </td>
                         <td class="px-6 py-4 text-right">
                             {% with balance=billing.get_remaining_balance %}

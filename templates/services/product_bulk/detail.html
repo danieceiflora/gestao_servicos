@@ -1,0 +1,57 @@
+{% extends "base.html" %}
+{% block title %}Lote #{{ batch.pk }}{% endblock %}
+{% block content %}
+<div class="space-y-4">
+    <header class="ui-page-header">
+        <div>
+            <h1 class="ui-page-title">{{ batch.description }}</h1>
+            <p class="ui-page-subtitle">Lote #{{ batch.pk }} • {{ batch.change_count }} alteração(ões) em {{ batch.product_count }} produto(s)</p>
+            {% if batch.applied_at %}<p class="ui-page-subtitle">Aplicado em {{ batch.applied_at|date:"d/m/Y H:i" }} por {{ batch.user|default:"—" }}</p>{% endif %}
+            {% if batch.undone_at %}<p class="ui-page-subtitle">Desfeito em {{ batch.undone_at|date:"d/m/Y H:i" }} por {{ batch.undone_by|default:"—" }}</p>{% endif %}
+        </div>
+        <div class="flex gap-2">
+            <a href="{% url 'product_bulk_history' %}" class="ui-button ui-button-secondary">Histórico</a>
+            {% if batch.status == 'APLICADO' %}
+            <button type="button" class="ui-button ui-button-danger" onclick="document.getElementById('undo-dialog').showModal()">Desfazer lote</button>
+            {% endif %}
+        </div>
+    </header>
+    {% if batch.status == 'PREVIA' %}<p class="rounded-2xl bg-amber-50 px-5 py-3 text-sm text-amber-800">Esta é só uma prévia: nada foi alterado. Para salvar, volte à aba da edição em massa.</p>{% endif %}
+    {% if skipped_count %}<p class="rounded-2xl bg-amber-50 px-5 py-3 text-sm text-amber-800">{{ skipped_count }} alteração(ões) não foram desfeitas. O motivo aparece em cada linha.</p>{% endif %}
+    <div class="ui-card overflow-x-auto">
+        <table class="ui-table">
+            <thead><tr><th>Produto</th><th>Campo</th><th>Antes</th><th>Depois</th></tr></thead>
+            <tbody>
+                {% for item in page_obj %}
+                <tr>
+                    <td>{% if item.product_id %}<a class="font-semibold text-slate-900 hover:underline" href="{% url 'product_stock_history' item.product_id %}">{{ item.product_name }}</a>{% else %}{{ item.product_name }}{% endif %}
+                        {% if item.undo_note %}<span class="block text-xs text-amber-700">Não desfeito: {{ item.undo_note }}</span>{% endif %}</td>
+                    <td>{{ item.field_label }}</td>
+                    <td class="tabular-nums">{{ item.old_display|default:"vazio" }}</td>
+                    <td class="tabular-nums">{{ item.new_display|default:"vazio" }}</td>
+                </tr>
+                {% endfor %}
+            </tbody>
+        </table>
+    </div>
+    {% if page_obj.has_other_pages %}
+    <nav class="flex justify-end gap-2" aria-label="Paginação">
+        {% if page_obj.has_previous %}<a class="ui-button ui-button-secondary" href="{% querystring page=page_obj.previous_page_number %}">Anterior</a>{% endif %}
+        {% if page_obj.has_next %}<a class="ui-button ui-button-secondary" href="{% querystring page=page_obj.next_page_number %}">Próxima</a>{% endif %}
+    </nav>
+    {% endif %}
+    {% if batch.status == 'APLICADO' %}
+    <dialog id="undo-dialog" class="ui-modal" aria-labelledby="undo-title">
+        <form method="post" action="{% url 'product_bulk_undo' batch.pk %}" class="space-y-4 p-6">
+            {% csrf_token %}
+            <h2 id="undo-title" class="text-lg font-bold text-slate-900">Desfazer este lote?</h2>
+            <p class="text-sm text-slate-600">Os valores anteriores voltam. Campos alterados depois deste lote ficam como estão.</p>
+            <div class="flex justify-end gap-2">
+                <button type="button" class="ui-button ui-button-secondary" onclick="this.closest('dialog').close()">Cancelar</button>
+                <button type="submit" class="ui-button ui-button-danger">Desfazer lote</button>
+            </div>
+        </form>
+    </dialog>
+    {% endif %}
+</div>
+{% endblock %}

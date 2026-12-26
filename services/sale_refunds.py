@@ -1,5 +1,5 @@
 """Financial consequences of approved returns and manual refund records."""
-from decimal import Decimal
+from decimal import ROUND_HALF_UP, Decimal
 
 from django.db import transaction
 from django.db.models import Q, Sum
@@ -75,12 +75,15 @@ def _approve_return_local(return_id, user):
         if not amount:
             continue
         new_amount = inst.amount - amount
+        # A devolução reduz a taxa do cliente na mesma proporção da parcela.
+        inst.customer_surcharge = (inst.customer_surcharge * new_amount / inst.amount).quantize(
+            Decimal('0.01'), rounding=ROUND_HALF_UP)
         inst.amount = new_amount
         if new_amount == 0:
             inst.status = Installment.Status.CANCELADO
         elif new_amount <= paid:
             inst.status = Installment.Status.PAGO
-        inst.save(update_fields=['amount', 'status'])
+        inst.save(update_fields=['amount', 'customer_surcharge', 'status'])
         reduction += amount
         remaining_return -= amount
 

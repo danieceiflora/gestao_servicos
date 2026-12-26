@@ -260,7 +260,7 @@ def build_nfe_or_nfce_payload(sale, document_type: str = 'NFE') -> dict:
         header_produtos=produtos_total, modalidade_frete=sale.modalidade_frete,
         natureza_operacao='Venda de mercadoria',
     )
-    payload['valor_outras_despesas'] = _money(sale.surcharge)
+    payload['valor_outras_despesas'] = _money(sale.surcharge + sale.payment_surcharge)
 
     if document_type == 'NFCE':
         payload['presenca_comprador'] = sale.indicador_presenca

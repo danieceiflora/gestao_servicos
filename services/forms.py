@@ -1138,6 +1138,8 @@ class PaymentMethodForm(forms.ModelForm):
         self.fields['integrated_product'].choices = [('', 'Selecione um produto')] + [
             (code, item['label']) for code, item in settings.INTEGRATED_PAYMENT_PRODUCTS.items()
         ]
+        self.fields['taxa_cliente_percentual'].required = False
+        self.fields['taxa_cliente_fixa'].required = False
 
     class Meta:
         model = PaymentMethod
@@ -1145,6 +1147,7 @@ class PaymentMethodForm(forms.ModelForm):
             'descricao', 'tipo_provedor', 'tarifa_porcentagem',
             'tarifa_minima', 'tarifa_maxima', 'tarifa_fixa', 'prazo_recebimento', 'codigo_sefaz', 'ativo', 'pos_behavior',
             'integra_gateway', 'integrated_product', 'pix_type', 'pix_key', 'public_billing_enabled',
+            'cobra_taxa_cliente', 'taxa_cliente_percentual', 'taxa_cliente_fixa',
         ]
         widgets = {
             'descricao': forms.TextInput(attrs={'class': 'w-full px-3 py-2 border rounded-lg focus:ring-2 focus:ring-blue-500', 'placeholder': 'Ex: Cartão de Crédito Visa'}),
@@ -1159,6 +1162,9 @@ class PaymentMethodForm(forms.ModelForm):
             'pos_behavior': forms.Select(attrs={'class': 'w-full px-3 py-2 border rounded-lg focus:ring-2 focus:ring-blue-500'}),
             'public_billing_enabled': forms.CheckboxInput(attrs={'class': 'h-4 w-4 rounded border-gray-300'}),
             'integra_gateway': forms.CheckboxInput(attrs={'class': 'switch-checkbox peer sr-only'}),
+            'cobra_taxa_cliente': forms.CheckboxInput(attrs={'class': 'switch-checkbox peer sr-only'}),
+            'taxa_cliente_percentual': forms.NumberInput(attrs={'class': 'w-full px-3 py-2 border rounded-lg focus:ring-2 focus:ring-blue-500', 'step': '0.01', 'min': '0', 'max': '100'}),
+            'taxa_cliente_fixa': forms.NumberInput(attrs={'class': 'w-full px-3 py-2 border rounded-lg focus:ring-2 focus:ring-blue-500', 'step': '0.01', 'min': '0'}),
             'pix_type': forms.Select(attrs={'class': 'w-full px-3 py-2 border rounded-lg focus:ring-2 focus:ring-blue-500'}),
             'pix_key': forms.TextInput(attrs={
                 'class': 'w-full px-3 py-2 border rounded-lg focus:ring-2 focus:ring-blue-500',
@@ -1200,6 +1206,11 @@ class PaymentMethodForm(forms.ModelForm):
             (provider_type == 'BOLETO' and cleaned_data.get('integra_gateway'))
         ):
             self.add_error('public_billing_enabled', 'Disponível apenas para PIX ou boleto integrado.')
+
+        # Limites e obrigatoriedade ficam em PaymentMethod.clean().
+        for field in ('taxa_cliente_percentual', 'taxa_cliente_fixa'):
+            if not cleaned_data.get('cobra_taxa_cliente') or cleaned_data.get(field) is None:
+                cleaned_data[field] = 0
 
         from services.payment_fees import product_terms
         if cleaned_data.get('integra_gateway'):

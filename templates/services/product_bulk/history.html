@@ -1,0 +1,28 @@
+{% extends "base.html" %}
+{% block title %}Histórico de edições em massa{% endblock %}
+{% block content %}
+<div class="space-y-4">
+    <header class="ui-page-header">
+        <div class="ui-page-title-group">
+            <div class="ui-page-icon"><i data-lucide="history" class="h-5 w-5"></i></div>
+            <div><h1 class="ui-page-title">Histórico de edições em massa</h1><p class="ui-page-subtitle">Abra um lote para ver o que mudou ou desfazer.</p></div>
+        </div>
+        <a href="{% url 'product_bulk_edit' %}" class="ui-button ui-button-secondary"><i data-lucide="arrow-left" class="h-4 w-4"></i>Edição em massa</a>
+    </header>
+    <div class="ui-card divide-y divide-slate-100">
+        {% for batch in page_obj %}
+        <a href="{% url 'product_bulk_detail' batch.pk %}" class="flex flex-wrap items-center justify-between gap-2 px-5 py-4 hover:bg-slate-50">
+            <span><span class="block font-semibold text-slate-900">{{ batch.description }}</span>
+                <span class="text-sm text-slate-600">{{ batch.applied_at|date:"d/m/Y H:i" }} • {{ batch.user|default:"—" }} • {{ batch.product_count }} produto(s)</span></span>
+            <span class="ui-badge {% if batch.status == 'APLICADO' %}bg-emerald-50 text-emerald-700{% else %}bg-slate-100 text-slate-600{% endif %}">{{ batch.get_status_display }}</span>
+        </a>
+        {% empty %}<p class="px-5 py-12 text-center text-sm text-slate-600">Nenhuma edição em massa foi feita ainda.</p>{% endfor %}
+    </div>
+    {% if page_obj.has_other_pages %}
+    <nav class="flex justify-end gap-2" aria-label="Paginação">
+        {% if page_obj.has_previous %}<a class="ui-button ui-button-secondary" href="{% querystring page=page_obj.previous_page_number %}">Anterior</a>{% endif %}
+        {% if page_obj.has_next %}<a class="ui-button ui-button-secondary" href="{% querystring page=page_obj.next_page_number %}">Próxima</a>{% endif %}
+    </nav>
+    {% endif %}
+</div>
+{% endblock %}

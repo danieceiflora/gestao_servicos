@@ -82,6 +82,7 @@
             card.className = 'space-y-2 rounded-xl border border-slate-200 p-4';
             card.dataset.installmentId = part.id;
             text(card, `${part.method} — ${brl(Number(part.amount))}`, 'strong');
+            if (Number(part.fee)) text(card, `${brl(Number(part.base))} + ${brl(Number(part.fee))} de taxa do pagamento`);
             text(card, part.paid ? 'Recebido' : part.behavior === 'RECEIVABLE' ? 'Conta a receber' : 'Aguardando pagamento');
             if (!part.paid && part.behavior === 'WAIT_GATEWAY') {
                 if (part.message) text(card, part.message);
@@ -153,10 +154,32 @@
         clearTimeout(timer);
         parts.replaceChildren();
         actions.replaceChildren();
-        notice.textContent = `Trocar somente ${brl(Number(part.amount))}. Os valores já recebidos serão preservados. Confirme apenas valores manuais que você já recebeu.`;
+        notice.textContent = `Trocar somente ${brl(Number(part.base))}${Number(part.fee) ? ` (a taxa de ${brl(Number(part.fee))} da forma atual será retirada)` : ''}. Os valores já recebidos serão preservados. Confirme apenas valores manuais que você já recebeu.`;
         const rows = document.createElement('div');
         rows.className = 'space-y-3';
-        parts.append(rows);
+        const summary = document.createElement('p');
+        summary.className = 'text-sm font-semibold text-amber-800';
+        parts.append(rows, summary);
+        let waive = null;
+        if (config.canWaiveFee) {
+            const label = document.createElement('label');
+            label.className = 'flex items-center gap-2 text-xs';
+            waive = document.createElement('input');
+            waive.type = 'checkbox';
+            waive.addEventListener('change', () => updateFees());
+            label.append(waive, 'Não cobrar a taxa do pagamento');
+            parts.append(label);
+        }
+        const methodOf = row => METHODS.find(m => String(m.id) === row.payment().method_id);
+        function updateFees() {
+            const list = [...rows.children];
+            const values = list.map(row => ({...methodOf(row), base: row.payment().amount}));
+            const fees = CustomerFee.calculate(values, {charged: part.fixed_charged, waive: !!waive?.checked});
+            list.forEach((row, i) => row.setDue(Number(values[i].base) + fees[i], values[i].type === 'DINHEIRO'));
+            const fee = fees.reduce((a, b) => a + b, 0);
+            const base = values.reduce((sum, value) => sum + Number(value.base), 0);
+            summary.textContent = fee ? `Taxa do pagamento: + ${brl(fee)} · total a cobrar: ${brl(base + fee)}` : '';
+        }
         const add = value => {
             const row = document.createElement('div');
             row.className = 'flex flex-wrap gap-2';
@@ -170,14 +193,25 @@
             tendered.type = 'number'; tendered.step = '0.01'; tendered.value = value;
             tendered.setAttribute('aria-label', 'Valor recebido');
             for (const input of [method, amount, tendered]) input.className = 'rounded-lg border p-2 w-full';
-            row.append(method, amount, tendered, button('Remover', () => row.remove()));
-            row.payment = () => ({method_id: method.value, amount: amount.value, tendered: tendered.value});
+            row.append(method, amount, tendered, button('Remover', () => { row.remove(); updateFees(); }));
+            let edited = false;
+            const isCash = () => METHODS.find(m => String(m.id) === method.value)?.type === 'DINHEIRO';
+            tendered.addEventListener('input', () => { edited = true; });
+            method.addEventListener('change', updateFees);
+            amount.addEventListener('input', updateFees);
+            row.setDue = (due, cash) => {
+                tendered.readOnly = !cash;
+                if (!cash || !edited) tendered.value = due.toFixed(2);
+            };
+            row.payment = () => ({method_id: method.value, amount: amount.value, tendered: isCash() ? tendered.value : null});
             rows.append(row);
+            updateFees();
         };
-        add(part.amount);
+        add(part.base);
         actions.append(button('Adicionar forma', () => add('0.00')),
             button('Confirmar troca e recebimentos', () => mutate('replace', {
                 installment_id: part.id, payments: [...rows.children].map(row => row.payment()),
+                waive_customer_fee: !!waive?.checked,
             })), button('Voltar', () => { replacing = false; render(lastData); }));
     }
     window.PosCheckout = {

@@ -1,0 +1,192 @@
+{% extends "base.html" %}
+{% load static l10n %}
+{% block title %}Edição em massa de produtos{% endblock %}
+
+{% block content %}
+<div class="space-y-4" id="bulk-edit" data-preview-url="{% url 'product_bulk_preview' %}">
+    {% csrf_token %}
+    {{ config|json_script:"bulk-config" }}
+
+    <header class="ui-page-header">
+        <div class="ui-page-title-group">
+            <div class="ui-page-icon"><i data-lucide="table-properties" class="h-5 w-5"></i></div>
+            <div>
+                <h1 class="ui-page-title">Edição em massa</h1>
+                <p class="ui-page-subtitle">Nada é salvo até você conferir e confirmar.</p>
+            </div>
+        </div>
+        <div class="flex gap-2">
+            <a href="{% url 'product_list' %}" class="ui-button ui-button-secondary"><i data-lucide="arrow-left" class="h-4 w-4"></i>Produtos</a>
+            <a href="{% url 'product_bulk_history' %}" class="ui-button ui-button-secondary"><i data-lucide="history" class="h-4 w-4"></i>Histórico</a>
+        </div>
+    </header>
+
+    <form method="get" class="ui-card overflow-visible p-4">
+        <div class="grid grid-cols-1 gap-3 sm:grid-cols-2 lg:grid-cols-4">
+            <div class="sm:col-span-2">
+                <label class="ui-label" for="f-search">Buscar</label>
+                <input id="f-search" type="search" name="search" value="{{ filters.search|default:'' }}" placeholder="Nome ou código" class="ui-input">
+            </div>
+            <div>
+                <label class="ui-label" for="f-category">Categoria</label>
+                <select id="f-category" name="category" class="ui-input"><option value="">Todas</option>
+                    {% for c in categories %}<option value="{{ c.pk|unlocalize }}" {% if filters.category == c.pk|stringformat:"s" %}selected{% endif %}>{{ c }}</option>{% endfor %}</select>
+            </div>
+            <div>
+                <label class="ui-label" for="f-supplier">Fornecedor</label>
+                <select id="f-supplier" name="supplier" class="ui-input"><option value="">Todos</option>
+                    {% for s in suppliers %}<option value="{{ s.pk }}" {% if filters.supplier == s.pk|stringformat:"s" %}selected{% endif %}>{{ s.display_name }}</option>{% endfor %}</select>
+            </div>
+            <div>
+                <label class="ui-label" for="f-type">Tipo</label>
+                <select id="f-type" name="type" class="ui-input"><option value="">Todos</option>
+                    {% for v, l in types %}<option value="{{ v }}" {% if filters.type == v %}selected{% endif %}>{{ l }}</option>{% endfor %}</select>
+            </div>
+            <div>
+                <label class="ui-label" for="f-active">Situação</label>
+                <select id="f-active" name="active" class="ui-input"><option value="">Ativos e inativos</option>
+                    <option value="1" {% if filters.active == '1' %}selected{% endif %}>Só ativos</option>
+                    <option value="0" {% if filters.active == '0' %}selected{% endif %}>Só inativos</option></select>
+            </div>
+            <div>
+                <label class="ui-label" for="f-status">Saldo</label>
+                <select id="f-status" name="status" class="ui-input"><option value="">Qualquer saldo</option>
+                    <option value="ok" {% if filters.status == 'ok' %}selected{% endif %}>Saldo OK</option>
+                    <option value="low" {% if filters.status == 'low' %}selected{% endif %}>Abaixo do mínimo</option>
+                    <option value="zero" {% if filters.status == 'zero' %}selected{% endif %}>Zerados</option></select>
+            </div>
+            <div>
+                <label class="ui-label" for="f-missing">Cadastro incompleto</label>
+                <select id="f-missing" name="missing" class="ui-input"><option value="">Todos</option>
+                    <option value="ncm" {% if filters.missing == 'ncm' %}selected{% endif %}>Sem NCM</option>
+                    <option value="cost" {% if filters.missing == 'cost' %}selected{% endif %}>Sem custo</option>
+                    <option value="category" {% if filters.missing == 'category' %}selected{% endif %}>Sem categoria</option></select>
+            </div>
+            <div>
+                <label class="ui-label" for="f-source">Origem do cadastro</label>
+                <select id="f-source" name="source" class="ui-input"><option value="">Todas</option>
+                    {% for v, l in sources %}<option value="{{ v }}" {% if filters.source == v %}selected{% endif %}>{{ l }}</option>{% endfor %}</select>
+            </div>
+            <div>
+                <span class="ui-label">Preço de venda (R$)</span>
+                <div class="flex items-center gap-2">
+                    <input type="text" inputmode="decimal" name="price_min" value="{{ filters.price_min|default:'' }}" placeholder="De" aria-label="Preço mínimo" class="ui-input min-w-0">
+                    <input type="text" inputmode="decimal" name="price_max" value="{{ filters.price_max|default:'' }}" placeholder="Até" aria-label="Preço máximo" class="ui-input min-w-0">
+                </div>
+            </div>
+            <div class="flex items-end gap-2 sm:col-span-2">
+                <button type="submit" class="ui-button ui-button-primary">Filtrar</button>
+                {% if filters %}<a href="{% url 'product_bulk_edit' %}" class="ui-button ui-button-secondary">Limpar</a>{% endif %}
+            </div>
+        </div>
+        <details class="mt-4 hidden border-t border-slate-100 pt-3 md:block">
+            <summary class="cursor-pointer text-sm font-semibold text-slate-700">Colunas da grade</summary>
+            <div class="mt-3 grid grid-cols-2 gap-4 lg:grid-cols-4">
+                {% for label, options in column_groups %}
+                <fieldset>
+                    <legend class="mb-1 text-sm font-semibold text-slate-900">{{ label }}</legend>
+                    {% for field, checked in options %}
+                    <label class="flex items-center gap-2 py-0.5 text-sm text-slate-700"><input type="checkbox" name="cols" value="{{ field.name }}" {% if checked %}checked{% endif %} class="h-4 w-4 rounded border-slate-300">{{ field.label }}</label>
+                    {% endfor %}
+                </fieldset>
+                {% endfor %}
+            </div>
+            <button type="submit" class="ui-button ui-button-secondary mt-3">Atualizar colunas</button>
+        </details>
+    </form>
+
+    <section class="ui-card p-4" aria-label="Aplicar a mesma mudança aos selecionados">
+        <div class="flex flex-wrap items-center gap-x-3 gap-y-1 text-sm">
+            <strong data-selection-count class="text-slate-900" aria-live="polite">Nenhum produto selecionado</strong>
+            <button type="button" data-select-all class="hidden font-semibold text-blue-700 underline">Selecionar todos os {{ page_obj.paginator.count }} do filtro</button>
+            <button type="button" data-clear-selection class="hidden font-semibold text-slate-600 underline">Limpar seleção</button>
+        </div>
+        <form data-action-form class="mt-3 grid grid-cols-1 gap-3 sm:grid-cols-2 lg:grid-cols-5">
+            <div>
+                <label class="ui-label" for="a-field">Campo</label>
+                <select id="a-field" class="ui-input">
+                    {% for label, options in action_groups %}<optgroup label="{{ label }}">{% for f in options %}<option value="{{ f.name }}">{{ f.label }}</option>{% endfor %}</optgroup>{% endfor %}
+                </select>
+            </div>
+            <div><label class="ui-label" for="a-op">Ação</label><select id="a-op" class="ui-input"></select></div>
+            <div data-value-wrap>
+                <label class="ui-label" for="a-value">Valor</label>
+                <input id="a-value" type="text" autocomplete="off" class="ui-input">
+                <select id="a-option" aria-label="Valor" class="ui-input hidden"></select>
+            </div>
+            <div data-rounding-wrap>
+                <label class="ui-label" for="a-rounding">Arredondamento</label>
+                <select id="a-rounding" class="ui-input">{% for v, l in roundings %}<option value="{{ v }}">{{ l }}</option>{% endfor %}</select>
+            </div>
+            <div class="flex items-end"><button type="submit" data-action-submit disabled class="ui-button ui-button-primary w-full">Ver prévia</button></div>
+        </form>
+    </section>
+
+    <div data-errors role="alert" tabindex="-1" class="hidden rounded-2xl border border-red-200 bg-red-50 p-4 text-sm text-red-800"></div>
+
+    <div class="ui-card">
+        <div class="hidden border-b border-slate-100 px-4 py-2 text-xs text-slate-600 md:block">
+            Edite direto nas células. Enter desce, Tab avança, e você pode colar uma coluna copiada do Excel. O saldo só muda em <a class="font-semibold text-blue-700 underline" href="{% url 'stock_movement_create' %}">Movimentar</a>. Uma nova importação do Bling pode sobrescrever estes campos.
+        </div>
+        <div class="overflow-x-auto">
+            <table class="w-full text-left text-sm" data-grid>
+                <thead class="bg-slate-50 text-xs text-slate-600">
+                    <tr>
+                        <th class="w-10 px-4 py-3"><input type="checkbox" data-check-page aria-label="Selecionar todos desta página" class="h-4 w-4 rounded border-slate-300"></th>
+                        <th class="px-3 py-3 font-semibold md:sticky md:left-0 md:z-10 md:bg-slate-50">Produto</th>
+                        {% for f in fields %}<th class="hidden whitespace-nowrap px-3 py-3 font-semibold md:table-cell {% if f.kind == 'decimal' %}text-right{% endif %}">{{ f.label }}</th>{% endfor %}
+                        <th class="hidden whitespace-nowrap px-4 py-3 text-right font-semibold md:table-cell">Saldo</th>
+                    </tr>
+                </thead>
+                <tbody class="divide-y divide-slate-100">
+                    {% for row in rows %}
+                    <tr data-row="{{ row.id }}">
+                        <td class="px-4 py-2"><input type="checkbox" data-check value="{{ row.id }}" autocomplete="off" aria-label="Selecionar {{ row.product.name }}" class="h-4 w-4 rounded border-slate-300"></td>
+                        <td class="px-3 py-2 md:sticky md:left-0 md:z-10 md:min-w-56 md:max-w-72 md:bg-white">
+                            <a href="{% url 'product_edit' row.product.pk %}" target="_blank" class="font-semibold text-slate-900 hover:underline">{{ row.product.name }}</a>
+                            {% if not row.product.is_active %}<span class="ml-1 text-xs text-slate-500">(inativo)</span>{% endif %}
+                            <span class="block text-xs text-slate-500 md:hidden">R$ {{ row.price }} • Saldo {{ row.stock }}</span>
+                        </td>
+                        {% for cell in row.cells %}
+                        <td class="hidden px-1 py-1 md:table-cell">
+                            {% if cell.locked %}
+                            <span class="block px-2 text-right tabular-nums text-slate-500" title="Calculado pela composição">{{ cell.display }}</span>
+                            {% elif cell.field.is_select %}
+                            <select data-cell="{{ cell.field.name }}" data-old="{{ cell.value }}" data-initial="{{ cell.initial }}" autocomplete="off" aria-label="{{ cell.field.label }} de {{ row.product.name }}" class="bulk-cell min-w-32 max-w-56"><option value="{{ cell.value }}" selected>{{ cell.display|default:"—" }}</option></select>
+                            {% else %}
+                            <input type="text" size="10" data-cell="{{ cell.field.name }}" data-old="{{ cell.value }}" data-initial="{{ cell.initial }}" value="{{ cell.display }}" {% if cell.max_length %}maxlength="{{ cell.max_length|unlocalize }}"{% endif %} {% if cell.field.kind == 'decimal' %}inputmode="decimal"{% endif %} autocomplete="off" aria-label="{{ cell.field.label }} de {{ row.product.name }}" class="bulk-cell {% if cell.field.kind == 'decimal' %}min-w-24 text-right tabular-nums{% elif cell.field.name == 'name' %}min-w-64{% else %}min-w-28{% endif %}">
+                            {% endif %}
+                        </td>
+                        {% endfor %}
+                        <td class="hidden whitespace-nowrap px-4 py-2 text-right tabular-nums text-slate-500 md:table-cell">{{ row.stock }}</td>
+                    </tr>
+                    {% empty %}
+                    <tr><td colspan="30" class="px-5 py-12 text-center text-slate-600">Nenhum produto com esses filtros.</td></tr>
+                    {% endfor %}
+                </tbody>
+            </table>
+        </div>
+    </div>
+
+    {% if page_obj.has_other_pages %}
+    <nav class="flex items-center justify-between gap-3 text-sm text-slate-600" aria-label="Paginação">
+        <span>Página {{ page_obj.number }} de {{ page_obj.paginator.num_pages }} • {{ page_obj.paginator.count }} produtos</span>
+        <span class="flex gap-2">
+            {% if page_obj.has_previous %}<a class="ui-button ui-button-secondary" href="{% querystring page=page_obj.previous_page_number %}">Anterior</a>{% endif %}
+            {% if page_obj.has_next %}<a class="ui-button ui-button-secondary" href="{% querystring page=page_obj.next_page_number %}">Próxima</a>{% endif %}
+        </span>
+    </nav>
+    {% endif %}
+
+    <div data-dirty-bar class="sticky bottom-4 z-20 hidden">
+        <div class="mx-auto flex w-fit items-center gap-3 rounded-2xl bg-slate-900 px-4 py-3 text-sm text-white shadow-xl">
+            <span data-dirty-count aria-live="polite"></span>
+            <button type="button" data-discard class="rounded-lg px-3 py-1.5 font-semibold text-slate-200 hover:bg-slate-800">Descartar</button>
+            <button type="button" data-review class="rounded-lg bg-white px-3 py-1.5 font-semibold text-slate-900 hover:bg-slate-100">Revisar e salvar</button>
+        </div>
+    </div>
+
+    <dialog data-dialog aria-labelledby="bulk-dialog-title" class="m-auto w-[min(56rem,94vw)] rounded-2xl border border-slate-200 bg-white p-0 shadow-2xl backdrop:bg-slate-900/40"></dialog>
+</div>
+<script src="{% static 'js/product-bulk-edit.js' %}"></script>
+{% endblock %}

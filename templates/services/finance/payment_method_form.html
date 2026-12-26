@@ -1,4 +1,5 @@
 {% extends 'base.html' %}
+{% load static %}
 
 {% block title %}{{ title }} - Gestão de Serviços{% endblock %}
 
@@ -115,6 +116,38 @@
                     {% if form.public_billing_enabled.errors %}<p class="text-xs text-rose-500">{{ form.public_billing_enabled.errors.0 }}</p>{% endif %}
                 </div>
 
+                <!-- Taxa cobrada do cliente -->
+                <div class="md:col-span-2 pt-2 border-t border-slate-100 mt-2">
+                    <label for="{{ form.cobra_taxa_cliente.id_for_label }}" class="flex items-start gap-3 cursor-pointer select-none pt-4">
+                        <div class="relative mt-0.5 shrink-0">
+                            {{ form.cobra_taxa_cliente }}
+                            <div class="w-10 h-6 bg-slate-200 rounded-full transition-colors peer-checked:bg-emerald-500"></div>
+                            <div class="absolute top-1 left-1 w-4 h-4 bg-white rounded-full shadow transition-transform peer-checked:translate-x-4"></div>
+                        </div>
+                        <div>
+                            <p class="text-sm font-semibold text-slate-700">Cobrar taxa adicional do cliente</p>
+                            <p class="text-xs text-slate-400">Soma uma taxa ao valor pago neste método, em vendas e ordens de serviço. É diferente da tarifa da operadora acima, que é custo da empresa.</p>
+                        </div>
+                    </label>
+                </div>
+                <div id="customer-fee-fields" class="md:col-span-2 grid grid-cols-1 md:grid-cols-2 gap-6 hidden">
+                    <div class="space-y-1.5">
+                        <label for="{{ form.taxa_cliente_percentual.id_for_label }}" class="text-sm font-semibold text-slate-700">Percentual (%)</label>
+                        {{ form.taxa_cliente_percentual }}
+                        {% if form.taxa_cliente_percentual.errors %}<p class="text-xs text-rose-500">{{ form.taxa_cliente_percentual.errors.0 }}</p>{% endif %}
+                    </div>
+                    <div class="space-y-1.5">
+                        <label for="{{ form.taxa_cliente_fixa.id_for_label }}" class="text-sm font-semibold text-slate-700">Valor fixo (R$)</label>
+                        {{ form.taxa_cliente_fixa }}
+                        {% if form.taxa_cliente_fixa.errors %}<p class="text-xs text-rose-500">{{ form.taxa_cliente_fixa.errors.0 }}</p>{% endif %}
+                        <p class="text-[10px] text-slate-400">Cobrado uma vez por venda, mesmo com várias parcelas.</p>
+                    </div>
+                    <div class="md:col-span-2 rounded-lg bg-slate-50 border border-slate-200 px-4 py-3 text-sm text-slate-700">
+                        <p id="customer-fee-example" role="status" class="font-semibold"></p>
+                        <p class="text-xs text-slate-500 mt-1">Informe a taxa ao cliente antes do pagamento. A mudança vale só para novas cobranças.</p>
+                    </div>
+                </div>
+
                 <!-- Integra com Gateway -->
                 <div class="md:col-span-2 pt-2 border-t border-slate-100 mt-2">
                     <label for="{{ form.integra_gateway.id_for_label }}" class="flex items-start gap-3 cursor-pointer select-none pt-4">
@@ -150,6 +183,24 @@
 </div>
 
 {{ form.product_catalog|json_script:"payment-product-catalog" }}
+<script src="{% static 'js/customer-fee.js' %}"></script>
+<script>
+    (function () {
+        const toggle = document.getElementById('{{ form.cobra_taxa_cliente.id_for_label }}');
+        const percent = document.getElementById('{{ form.taxa_cliente_percentual.id_for_label }}');
+        const fixed = document.getElementById('{{ form.taxa_cliente_fixa.id_for_label }}');
+        const example = document.getElementById('customer-fee-example');
+        function sync() {
+            document.getElementById('customer-fee-fields').classList.toggle('hidden', !toggle.checked);
+            const [fee] = CustomerFee.calculate([{id: 1, percent: percent.value, fixed: fixed.value, base: 100}]);
+            example.textContent = fee > 0
+                ? `Venda de ${formatBRL(100)} → cliente paga ${formatBRL(100 + fee)}`
+                : 'Preencha o percentual, o valor fixo ou os dois.';
+        }
+        [toggle, percent, fixed].forEach(element => element.addEventListener('input', sync));
+        sync();
+    })();
+</script>
 <script>
     (function () {
         const provider = document.getElementById('{{ form.tipo_provedor.id_for_label }}');

@@ -140,6 +140,12 @@
                     <p class="text-sm font-semibold text-emerald-600">– R$ {{ billing.discount|floatformat:"2" }}</p>
                 </div>
                 {% endif %}
+                {% if billing.customer_surcharge > 0 %}
+                <div>
+                    <p class="text-[10px] font-bold uppercase tracking-wider text-slate-400 mb-0.5">Taxa do pagamento (inclusa)</p>
+                    <p class="text-sm font-semibold text-slate-700">R$ {{ billing.customer_surcharge|floatformat:"2" }}</p>
+                </div>
+                {% endif %}
             </div>
         </div>
     </div>

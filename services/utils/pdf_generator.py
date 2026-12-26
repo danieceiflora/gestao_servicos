@@ -1323,6 +1323,7 @@ class SalePDFGenerator(BasePDFGenerator):
         items_subtotal = sum(item.subtotal for item in self.sale.items.all())
         discount = self.sale.discount or 0
         surcharge = self.sale.surcharge or 0
+        payment_surcharge = self.sale.payment_surcharge or 0
         total = self.sale.total_amount or 0
 
         rows = [
@@ -1332,6 +1333,8 @@ class SalePDFGenerator(BasePDFGenerator):
             rows.append([Paragraph("Desconto", self.styles['SummaryLabel']), Paragraph(f"- {self._format_currency(discount)}", self.styles['SummaryValue'])])
         if surcharge:
             rows.append([Paragraph("Acréscimo", self.styles['SummaryLabel']), Paragraph(f"+ {self._format_currency(surcharge)}", self.styles['SummaryValue'])])
+        if payment_surcharge:
+            rows.append([Paragraph("Taxa do Pagamento", self.styles['SummaryLabel']), Paragraph(f"+ {self._format_currency(payment_surcharge)}", self.styles['SummaryValue'])])
 
         billing = getattr(self.sale, 'billing', None)
         total_paid = billing.get_total_paid() if billing else 0

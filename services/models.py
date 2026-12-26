@@ -937,6 +937,61 @@ class ImportItem(models.Model):
         ordering = ['row_number']
 
 
+class ProductBulkEdit(models.Model):
+    """Lote de edição em massa. Nasce como prévia e só altera produtos ao ser
+    aplicado — ver services/utils/product_bulk.py."""
+
+    class Status(models.TextChoices):
+        PREVIA = 'PREVIA', 'Prévia'
+        APLICADO = 'APLICADO', 'Aplicado'
+        DESFEITO = 'DESFEITO', 'Desfeito'
+
+    user = models.ForeignKey(User, on_delete=models.SET_NULL, null=True, related_name='product_bulk_edits', verbose_name="Usuário")
+    status = models.CharField(max_length=10, choices=Status.choices, default=Status.PREVIA, verbose_name="Status")
+    description = models.CharField(max_length=255, blank=True, verbose_name="Descrição")
+    product_count = models.PositiveIntegerField(default=0, verbose_name="Produtos")
+    change_count = models.PositiveIntegerField(default=0, verbose_name="Alterações")
+    created_at = models.DateTimeField(auto_now_add=True, verbose_name="Criado em")
+    applied_at = models.DateTimeField(null=True, blank=True, verbose_name="Aplicado em")
+    undone_at = models.DateTimeField(null=True, blank=True, verbose_name="Desfeito em")
+    undone_by = models.ForeignKey(User, on_delete=models.SET_NULL, null=True, blank=True, related_name='product_bulk_edits_undone', verbose_name="Desfeito por")
+
+    class Meta:
+        verbose_name = "Edição em Massa de Produtos"
+        verbose_name_plural = "Edições em Massa de Produtos"
+        ordering = ['-created_at']
+
+    def __str__(self):
+        return f"Edição em massa #{self.pk}"
+
+
+class ProductBulkEditItem(models.Model):
+    """Um campo de um produto. `*_value` é a forma canônica usada para comparar
+    e restaurar; `*_display` é o texto mostrado, que sobrevive à exclusão da
+    categoria ou do fornecedor."""
+
+    bulk_edit = models.ForeignKey(ProductBulkEdit, on_delete=models.CASCADE, related_name='items', verbose_name="Lote")
+    product = models.ForeignKey(Product, on_delete=models.SET_NULL, null=True, related_name='bulk_edit_items', verbose_name="Produto")
+    product_name = models.CharField(max_length=255, verbose_name="Nome do Produto")
+    field = models.CharField(max_length=40, verbose_name="Campo")
+    old_value = models.CharField(max_length=255, blank=True, verbose_name="Valor Anterior")
+    new_value = models.CharField(max_length=255, blank=True, verbose_name="Valor Novo")
+    old_display = models.CharField(max_length=255, blank=True)
+    new_display = models.CharField(max_length=255, blank=True)
+    undo_note = models.CharField(max_length=300, blank=True, verbose_name="Motivo de não ter sido desfeito")
+
+    class Meta:
+        verbose_name = "Item da Edição em Massa"
+        verbose_name_plural = "Itens da Edição em Massa"
+        ordering = ['pk']
+
+    @property
+    def field_label(self):
+        from .utils.product_bulk import FIELDS
+        field = FIELDS.get(self.field)
+        return field.label if field else self.field
+
+
 class StockMovement(models.Model):
     class MovementType(models.TextChoices):
         ENTRADA = 'ENTRADA', 'Entrada'
@@ -1185,6 +1240,14 @@ class Billing(models.Model):
         )
 
     @property
+    def customer_surcharge(self):
+        """Taxa dos métodos de pagamento embutida nas parcelas ativas."""
+        return sum(
+            (i.customer_surcharge for i in self.installments.all() if i.status != Installment.Status.CANCELADO),
+            Decimal('0'),
+        )
+
+    @property
     def next_installment(self):
         """Parcela mais relevante para exibição: a próxima pendente por vencimento,
         ou a última (se todas estiverem pagas/canceladas)."""
@@ -1230,6 +1293,10 @@ class Installment(models.Model):
     installment_number = models.PositiveIntegerField(verbose_name="Nº Parcela")
     due_date = models.DateField(verbose_name="Data de Vencimento")
     amount = models.DecimalField(max_digits=10, decimal_places=2, verbose_name="Valor")
+    customer_surcharge = models.DecimalField(
+        max_digits=10, decimal_places=2, default=Decimal('0'), verbose_name='Taxa cobrada do cliente',
+        help_text='Parte de "Valor" que corresponde à taxa do método, gravada na criação da parcela.',
+    )
 
     payment_method = models.ForeignKey('PaymentMethod', on_delete=models.SET_NULL, null=True, blank=True, verbose_name="Forma de Pagto")
     status = models.CharField(max_length=20, choices=Status.choices, default=Status.PENDENTE, verbose_name="Status")
@@ -1265,6 +1332,11 @@ class Installment(models.Model):
 
     def get_remaining_balance(self):
         return self.amount - self.get_total_paid()
+
+    @property
+    def base_amount(self):
+        """Valor da parcela sem a taxa cobrada do cliente."""
+        return self.amount - self.customer_surcharge
 
     @property
     def discount_amount(self):
@@ -1396,13 +1468,40 @@ class PaymentMethod(models.Model):
         max_length=20, choices=PosBehavior.choices, default=PosBehavior.RECEIVED_NOW,
         verbose_name='Comportamento no PDV',
     )
+    # Cobrada do cliente, somada ao valor. Não confundir com tarifa_*, custo da empresa.
+    cobra_taxa_cliente = models.BooleanField(default=False, verbose_name='Cobrar taxa adicional do cliente')
+    taxa_cliente_percentual = models.DecimalField(max_digits=5, decimal_places=2, default=0, verbose_name='Taxa do cliente (%)')
+    taxa_cliente_fixa = models.DecimalField(max_digits=10, decimal_places=2, default=0, verbose_name='Taxa fixa do cliente (R$)')
 
     class Meta:
         verbose_name = "Método de Pagamento"
         verbose_name_plural = "Métodos de Pagamento"
 
+    @property
+    def customer_fee_percent(self):
+        return self.taxa_cliente_percentual if self.cobra_taxa_cliente else Decimal('0.00')
+
+    @property
+    def customer_fee_fixed(self):
+        return self.taxa_cliente_fixa if self.cobra_taxa_cliente else Decimal('0.00')
+
+    def _clean_customer_fee(self):
+        if not self.cobra_taxa_cliente:
+            return
+        percent, fixed = self.taxa_cliente_percentual or 0, self.taxa_cliente_fixa or 0
+        errors = {}
+        if percent < 0 or percent > 100:
+            errors['taxa_cliente_percentual'] = 'Informe um percentual entre 0 e 100.'
+        if fixed < 0:
+            errors['taxa_cliente_fixa'] = 'O valor fixo não pode ser negativo.'
+        if not errors and not percent and not fixed:
+            errors['taxa_cliente_percentual'] = 'Informe um percentual ou um valor fixo maior que zero.'
+        if errors:
+            raise ValidationError(errors)
+
     def clean(self):
         super().clean()
+        self._clean_customer_fee()
         if not self.integra_gateway:
             return
         from services.payment_fees import product_terms
@@ -1533,6 +1632,10 @@ class Sale(models.Model):
     total_amount = models.DecimalField(max_digits=10, decimal_places=2, default=0, verbose_name="Valor Total")
     discount = models.DecimalField(max_digits=10, decimal_places=2, default=0, verbose_name="Desconto")
     surcharge = models.DecimalField(max_digits=10, decimal_places=2, default=0, verbose_name="Acréscimo")
+    payment_surcharge = models.DecimalField(
+        max_digits=10, decimal_places=2, default=0, verbose_name="Taxa do Pagamento",
+        help_text='Taxa dos métodos cobrada do cliente; já incluída no valor total.',
+    )
     payment_method = models.CharField(max_length=20, choices=PaymentMethod.choices, null=True, blank=True, verbose_name="Forma de Pagamento")
     service_order = models.ForeignKey('ServiceOrder', on_delete=models.SET_NULL, null=True, blank=True, related_name='sales', verbose_name="OS Vinculada")
 
@@ -1573,6 +1676,7 @@ class Sale(models.Model):
         # Garantir decimais
         self.discount = self.discount or Decimal('0.00')
         self.surcharge = self.surcharge or Decimal('0.00')
+        self.payment_surcharge = self.payment_surcharge or Decimal('0.00')
         self.total_amount = self.total_amount or Decimal('0.00')
 
         super().save(*args, **kwargs)

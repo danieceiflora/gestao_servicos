@@ -6,6 +6,7 @@ from . import views_equipe
 from . import views_finance
 from . import views_offline
 from . import views_stock
+from . import views_product_bulk
 from . import views_maintenance
 from . import views_bi
 from . import views_pos
@@ -113,6 +114,12 @@ urlpatterns = [
     # --- ESTOQUE ---
     path('produtos/', views_stock.ProductListView.as_view(), name='product_list'),
     path('produtos/novo/', views_stock.ProductCreateView.as_view(), name='product_create'),
+    path('produtos/edicao-em-massa/', views_product_bulk.product_bulk_edit, name='product_bulk_edit'),
+    path('produtos/edicao-em-massa/previa/', views_product_bulk.product_bulk_preview, name='product_bulk_preview'),
+    path('produtos/edicao-em-massa/historico/', views_product_bulk.product_bulk_history, name='product_bulk_history'),
+    path('produtos/edicao-em-massa/<int:pk>/', views_product_bulk.product_bulk_detail, name='product_bulk_detail'),
+    path('produtos/edicao-em-massa/<int:pk>/aplicar/', views_product_bulk.product_bulk_apply, name='product_bulk_apply'),
+    path('produtos/edicao-em-massa/<int:pk>/desfazer/', views_product_bulk.product_bulk_undo, name='product_bulk_undo'),
     path('produtos/importar/', views_stock.product_import, name='product_import'),
     path('produtos/importar/<int:pk>/revisar/', views_stock.product_import_review, name='product_import_review'),
     path('produtos/importar/historico/', views_stock.ImportHistoryListView.as_view(), name='product_import_history'),

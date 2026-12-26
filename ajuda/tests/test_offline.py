@@ -38,7 +38,7 @@ class HelpOfflineBoundaryTests(SimpleTestCase):
             const callbacks = {}, deleted = [], waits = [];
             const context = {
                 self: {addEventListener: (name, callback) => callbacks[name] = callback, clients: {claim: async () => {}}},
-                caches: {keys: async () => ['gestao-servicos-v8', 'gestao-servicos-v9'], delete: async name => deleted.push(name)},
+                caches: {keys: async () => ['gestao-servicos-v8', 'gestao-servicos-v10'], delete: async name => deleted.push(name)},
                 indexedDB: {deleteDatabase: () => {throw new Error('Fila offline não pode ser apagada');}}, console: {log() {}}
             };
             vm.runInNewContext(fs.readFileSync(process.argv[1], 'utf8'), context);

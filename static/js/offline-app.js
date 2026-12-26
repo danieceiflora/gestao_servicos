@@ -918,11 +918,12 @@ const OfflineApp = {
                         <!-- Injetado via JS -->
                     </div>
                     <div id="sig-payment-details" class="hidden animate-in fade-in slide-in-from-top-2 duration-200">
-                        <label class="block text-[10px] font-black text-slate-400 uppercase tracking-widest mb-1.5">Valor Recebido</label>
+                        <label class="block text-[10px] font-black text-slate-400 uppercase tracking-widest mb-1.5">Valor do Serviço</label>
                         <div class="relative">
                             <span class="absolute left-4 top-1/2 -translate-y-1/2 text-sm font-bold text-slate-400">R$</span>
                             <input type="number" step="0.01" id="sig-payment-amount" class="w-full pl-10 pr-4 py-4 rounded-2xl bg-slate-50 border-2 border-slate-100 text-lg font-black text-slate-900 focus:border-blue-500 transition-all outline-none" value="${canViewOrderValues ? balanceDue.toFixed(2) : ''}" placeholder="0,00">
                         </div>
+                        <p id="sig-payment-fee" role="status" class="hidden mt-2 rounded-xl border border-amber-200 bg-amber-50 px-4 py-3 text-sm font-bold text-amber-900"></p>
                     </div>
                 </div>` : ''}
 
@@ -1033,6 +1034,16 @@ const OfflineApp = {
             return;
         }
         this.state.payment.method = null;
+        this.state.payment.option = null;
+        const amountInput = detailsEl.querySelector('#sig-payment-amount');
+        const showFee = () => {
+            const base = parseFloat(amountInput.value) || 0;
+            const fee = this._paymentFee(base);
+            const line = detailsEl.querySelector('#sig-payment-fee');
+            line.classList.toggle('hidden', !fee);
+            line.textContent = `Taxa do pagamento: + ${formatBRL(fee)}. Receber do cliente: ${formatBRL(base + fee)}`;
+        };
+        amountInput.addEventListener('input', showFee);
         methods.forEach(method => {
             const btn = document.createElement('button');
             btn.type = 'button';
@@ -1054,6 +1065,7 @@ const OfflineApp = {
                     b.querySelector('div').classList.replace('bg-blue-100', 'bg-slate-50');
                     b.querySelector('div').classList.replace('text-blue-600', 'text-slate-400');
                 });
+                this.state.payment.option = isSelected ? null : method;
                 if (isSelected) {
                     this.state.payment.method = null;
                     detailsEl.classList.add('hidden');
@@ -1064,10 +1076,20 @@ const OfflineApp = {
                     this.state.payment.method = btn.dataset.method;
                     detailsEl.classList.remove('hidden');
                 }
+                showFee();
             };
             methodsGrid.appendChild(btn);
         });
         if (window.lucide) lucide.createIcons();
+    },
+
+    // Funciona offline com as taxas do último bootstrap; o servidor confere na sincronização.
+    _paymentFee(base) {
+        const option = this.state.payment.option;
+        if (!option) return 0;
+        return CustomerFee.calculate([{
+            id: option.id, percent: option.customer_fee_percent, fixed: option.customer_fee_fixed, base,
+        }])[0];
     },
 
     async _confirmFinish(taskId, panel) {
@@ -1096,7 +1118,7 @@ const OfflineApp = {
             const amount = parseFloat(amountEl ? amountEl.value : 0);
             if (method) {
                 if (amount <= 0) { alert('Informe o valor recebido ou desmarque o método de pagamento.'); return; }
-                paymentData = { method, amount };
+                paymentData = { method, method_id: this.state.payment.option?.id, amount, customer_fee: this._paymentFee(amount) };
             }
         }
 
@@ -1108,7 +1130,7 @@ const OfflineApp = {
             customer_signature: signatureBase64,
             technical_notes: notes,
             payment_method: paymentData ? paymentData.method : null,
-            payment_amount: paymentData ? paymentData.amount : null
+            payment_amount: paymentData ? paymentData.amount + paymentData.customer_fee : null
         });
 
         const task = await db.tasks.get(taskId);

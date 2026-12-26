@@ -18,6 +18,12 @@
             <a href="{% url 'product_import_history' %}" title="Histórico de Importações" aria-label="Histórico de importações" class="inline-flex min-h-11 items-center justify-center p-3 text-slate-400 hover:text-slate-900 hover:bg-slate-50 rounded-2xl border border-slate-200 sm:border-transparent hover:border-slate-200 transition-all">
                 <i data-lucide="history" class="h-5 w-5"></i>
             </a>
+            {% if user.is_manager %}
+            <a href="{% url 'product_bulk_edit' %}{% querystring page=None %}" class="inline-flex min-h-11 items-center justify-center gap-2 px-3 sm:px-5 py-3 bg-white text-slate-700 font-bold rounded-2xl hover:bg-slate-50 transition-all border border-slate-200 shadow-sm active:scale-95 text-sm">
+                <i data-lucide="table-properties" class="h-4 w-4"></i>
+                Editar em massa
+            </a>
+            {% endif %}
             <a href="{% url 'product_import' %}" class="inline-flex min-h-11 items-center justify-center gap-2 px-3 sm:px-5 py-3 bg-white text-slate-700 font-bold rounded-2xl hover:bg-slate-50 transition-all border border-slate-200 shadow-sm active:scale-95 text-sm">
                 <i data-lucide="upload" class="h-4 w-4"></i>
                 Importar
@@ -103,7 +109,7 @@
             <button type="submit" class="px-6 py-3 bg-slate-900 text-white font-bold rounded-2xl hover:bg-slate-800 transition-all text-sm">
                 Filtrar
             </button>
-            {% if request.GET.search or request.GET.category or request.GET.status %}
+            {% if request.GET.search or request.GET.category or request.GET.status or request.GET.source %}
             <a href="{% url 'product_list' %}" class="px-4 py-3 text-slate-400 hover:text-slate-600 transition-all flex items-center justify-center rounded-2xl hover:bg-slate-100" title="Limpar filtros">
                 <i data-lucide="x-circle" class="h-5 w-5"></i>
             </a>
@@ -287,14 +293,14 @@
         </span>
         <div class="flex gap-2 w-full sm:w-auto">
             {% if page_obj.has_previous %}
-            <a href="?page={{ page_obj.previous_page_number }}{% if request.GET.search %}&search={{ request.GET.search }}{% endif %}" 
+            <a href="{% querystring page=page_obj.previous_page_number %}" 
                class="flex-1 sm:flex-none px-6 py-2 bg-slate-100 text-slate-700 font-bold rounded-xl text-xs hover:bg-slate-200 transition-all border border-slate-200 text-center">
                 Anterior
             </a>
             {% endif %}
             
             {% if page_obj.has_next %}
-            <a href="?page={{ page_obj.next_page_number }}{% if request.GET.search %}&search={{ request.GET.search }}{% endif %}" 
+            <a href="{% querystring page=page_obj.next_page_number %}" 
                class="flex-1 sm:flex-none px-6 py-2 bg-slate-900 text-white font-bold rounded-xl text-xs hover:bg-slate-800 transition-all shadow-md shadow-slate-100 text-center">
                 Próxima
             </a>

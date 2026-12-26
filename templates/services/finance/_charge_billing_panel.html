@@ -1,4 +1,4 @@
-{% load l10n %}
+{% load l10n static %}
 {% comment %}
 Partial reutilizável: regra de cobrança (gateway) + geração de parcelas com desconto/juros/multa.
 Usado por billing_create.html (OS/etapa) e sale_form.html (aba Financeiro da venda).
@@ -208,6 +208,14 @@ Opcionalmente: suggested_value (valor de referência fixo; ignorado se window.ge
         </div>
         <span id="installments-sum" class="text-lg font-extrabold tabular-nums text-slate-900">R$ 0,00</span>
     </div>
+    {# Taxa do método de pagamento: prévia; o servidor recalcula ao gerar a cobrança #}
+    <div id="customer-fee-summary" class="hidden px-5 py-4 border-t border-amber-200 bg-amber-50 space-y-2 text-sm text-amber-900">
+        <div class="flex items-center justify-between"><span>Taxa do pagamento</span><strong id="customer-fee-total" class="tabular-nums"></strong></div>
+        <div class="flex items-center justify-between"><span class="font-bold">Total a cobrar do cliente</span><strong id="customer-fee-grand-total" class="text-lg tabular-nums"></strong></div>
+        {% if request.user.is_manager and not is_detail or request.user.is_manager and can_edit %}
+        <label class="flex items-center gap-2 text-xs"><input type="checkbox" name="waive_customer_fee" id="waive-customer-fee" value="1" class="h-4 w-4 rounded border-slate-300"> Não cobrar a taxa do pagamento</label>
+        {% endif %}
+    </div>
 </div>
 
 {# Template de linha de parcela #}
@@ -265,14 +273,16 @@ Opcionalmente: suggested_value (valor de referência fixo; ignorado se window.ge
                     class="w-full rounded-lg border border-slate-200 px-3 py-2 text-sm text-slate-700 focus:outline-none focus:ring-2 focus:ring-emerald-500 focus:border-transparent">
                     <option value="">Não definido</option>
                     {% for m in payment_methods %}
-                    <option value="{{ m.id }}">{{ m.descricao }}</option>
+                    <option value="{{ m.id|unlocalize }}" data-fee-percent="{{ m.customer_fee_percent|unlocalize }}" data-fee-fixed="{{ m.customer_fee_fixed|unlocalize }}">{{ m.descricao }}</option>
                     {% endfor %}
                 </select>
             </div>
         </div>
+        <p class="customer-fee-line hidden rounded-lg border border-amber-200 bg-amber-50 px-3 py-2 text-xs font-semibold text-amber-800"></p>
     </div>
 </template>
 
+<script src="{% static 'js/customer-fee.js' %}"></script>
 <script>
 // Escopo global do partial — acessível pelos dois IIFEs abaixo
 function updateDiscountUnit() {
@@ -382,7 +392,34 @@ function getConfigMethodId() {
         return getRefValue() + getInterestSum();
     }
 
+    // Taxa do cliente: os valores digitados não a incluem. Linhas já gravadas exibem a taxa registrada.
+    function recalcFees() {
+        const rows = Array.from(container.querySelectorAll('.installment-row'));
+        const waive = document.getElementById('waive-customer-fee');
+        const parts = rows.map(row => {
+            const select = row.querySelector('select');
+            const option = select.value ? select.selectedOptions[0]
+                : Array.from(select.options).find(o => o.value && o.value === getConfigMethodId());
+            return CustomerFee.fromOption(option, parseAmt(row.querySelector('.installment-amount').value));
+        });
+        const calculated = CustomerFee.calculate(parts, {waive: !!(waive && waive.checked)});
+        const fees = rows.map((row, i) => row.dataset.recordedFee !== undefined ? parseFloat(row.dataset.recordedFee) : calculated[i]);
+        const gross = CustomerFee.calculate(parts).some(fee => fee > 0) || fees.some(fee => fee > 0);
+        rows.forEach((row, i) => {
+            const line = row.querySelector('.customer-fee-line');
+            line.classList.toggle('hidden', !fees[i]);
+            line.textContent = `Taxa do método: + ${fmt(fees[i])} · cliente paga ${fmt(parts[i].base + fees[i])}`;
+        });
+        const feeTotal = fees.reduce((a, b) => a + b, 0);
+        const base = parts.reduce((a, part) => a + part.base, 0);
+        document.getElementById('customer-fee-summary').classList.toggle('hidden', !gross);
+        document.getElementById('customer-fee-total').textContent = `+ ${fmt(feeTotal)}`;
+        document.getElementById('customer-fee-grand-total').textContent = fmt(base + feeTotal);
+        if (typeof window.onCustomerFeeChange === 'function') window.onCustomerFeeChange(feeTotal);
+    }
+
     function recalcSum() {
+        recalcFees();
         let total = 0;
         container.querySelectorAll('.installment-amount').forEach(inp => {
             total += parseAmt(inp.value);
@@ -448,6 +485,7 @@ function getConfigMethodId() {
 
         discInput.addEventListener('input', recalcRow);
         amtInput.addEventListener('input', recalcSum);
+        selMethod.addEventListener('change', recalcSum);
 
         removeBtn.addEventListener('click', () => {
             row.remove();
@@ -529,6 +567,7 @@ function getConfigMethodId() {
     });
 
     updateFirstDueLabel();
+    document.getElementById('waive-customer-fee')?.addEventListener('change', recalcFees);
 
     // Expõe API mínima para outras páginas hidratarem linhas existentes (ex: edição de venda)
     window.billingPanel = { addRow, recalcSum, getFirstDate, getRefValue, parseAmt, getInterestSum, getExpectedTotal };
@@ -636,7 +675,8 @@ function getConfigMethodId() {
         preview.classList.remove('hidden');
     }
 
-    sel.addEventListener('change', updatePreview);
+    sel.addEventListener('change', () => { updatePreview(); window.billingPanel.recalcSum(); });
     updatePreview();
+    window.billingPanel.recalcSum();
 })();
 </script>

@@ -741,6 +741,20 @@ def sale_list(request):
     }
     return render(request, 'services/sale_list.html', context)
 
+def _warn_customer_fee_not_charged(request, sale):
+    """A tela mostra a taxa, mas ela só é somada quando a cobrança é gerada."""
+    from .utils.finance import resolve_customer_fees
+    data = getattr(sale, '_pending_installments_data', None)
+    if not data or sale.payment_surcharge or getattr(sale, '_waive_customer_fee', False):
+        return
+    if any(fee for _, fee in resolve_customer_fees(data, sale._pending_charge_config)):
+        messages.warning(
+            request,
+            'A taxa do método de pagamento ainda não foi somada: a cobrança desta venda '
+            'só é gerada no status definido nas configurações de venda.',
+        )
+
+
 @login_required
 @user_passes_test(is_manager)
 def sale_create(request):
@@ -781,6 +795,8 @@ def sale_create(request):
                                 notes=f"Venda Direta: #{sale.number}"
                             )
 
+                    # A taxa do método entra ao gerar a cobrança (create_billing_for_sale).
+                    sale.payment_surcharge = Decimal('0.00')
                     sale.total_amount = total - sale.discount + sale.surcharge
                     sale.status = target_status
                     sale.stock_reduced = not is_draft
@@ -794,8 +810,10 @@ def sale_create(request):
                             # evitando criar-e-recriar o billing na mesma transação.
                             sale._pending_installments_data = installments_data
                             sale._pending_charge_config = resolve_charge_config_from_post(request)
+                        sale._waive_customer_fee = request.POST.get('waive_customer_fee') == '1'
 
                     sale.save()
+                    _warn_customer_fee_not_charged(request, sale)
 
                     messages.success(
                         request,
@@ -906,6 +924,8 @@ def sale_detail(request, number):
                                 notes=f"Venda Direta (Editada): #{sale.number}"
                             )
 
+                    # A taxa do método entra ao gerar a cobrança (create_billing_for_sale).
+                    sale.payment_surcharge = Decimal('0.00')
                     sale.total_amount = total - sale.discount + sale.surcharge
                     sale.status = target_status
                     sale.stock_reduced = not is_draft
@@ -919,8 +939,10 @@ def sale_detail(request, number):
                             # evitando criar-e-recriar o billing na mesma transação.
                             sale._pending_installments_data = installments_data
                             sale._pending_charge_config = resolve_charge_config_from_post(request)
+                        sale._waive_customer_fee = request.POST.get('waive_customer_fee') == '1'
 
                     sale.save()
+                    _warn_customer_fee_not_charged(request, sale)
 
                     messages.success(request, f"Venda #{sale.number} atualizada com sucesso!")
                     return redirect('sale_list')
@@ -944,7 +966,8 @@ def sale_detail(request, number):
         for inst in sale.billing.installments.all():
             initial_installments.append({
                 'due_date': inst.due_date.isoformat(),
-                'amount': inst.amount,
+                'amount': inst.base_amount,
+                'fee': inst.customer_surcharge,
                 'method_id': inst.payment_method_id
             })
 
@@ -1104,7 +1127,7 @@ def sale_export_csv(request):
     response = HttpResponse(content_type='text/csv; charset=utf-8-sig')
     response['Content-Disposition'] = 'attachment; filename="vendas.csv"'
     writer = csv.writer(response, delimiter=';')
-    writer.writerow(['N°', 'Data', 'Cliente', 'Vendedor', 'Total', 'Desconto', 'Acréscimo', 'Status', 'PO Cliente', 'Prazo Entrega', 'Comissão %'])
+    writer.writerow(['N°', 'Data', 'Cliente', 'Vendedor', 'Total', 'Desconto', 'Acréscimo', 'Taxa do Pagamento', 'Status', 'PO Cliente', 'Prazo Entrega', 'Comissão %'])
     for sale in sales:
         writer.writerow([
             sale.number,
@@ -1114,6 +1137,7 @@ def sale_export_csv(request):
             format_money_br(sale.total_amount),
             format_money_br(sale.discount),
             format_money_br(sale.surcharge),
+            format_money_br(sale.payment_surcharge),
             sale.get_status_display(),
             sale.external_po_number or '',
             sale.delivery_date.strftime('%d/%m/%Y') if sale.delivery_date else '',
@@ -1400,8 +1424,7 @@ def _billing_create_context(order, task, payment_methods, due_days):
 def _billing_create_post(request, order, task):
     from .utils.finance import (
         parse_installments_from_post, resolve_charge_config_from_post,
-        installment_charge_snapshot, resolve_apply_discount,
-        resolve_installment_payment_method_id,
+        installment_charge_snapshot, resolve_apply_discount, resolve_customer_fees,
     )
 
     installments_data = parse_installments_from_post(request)
@@ -1410,11 +1433,13 @@ def _billing_create_post(request, order, task):
         messages.error(request, 'Adicione pelo menos uma parcela.')
         return None
 
-    total = sum(d['amount'] for d in installments_data)
-
     from pagamentos.views import auto_create_charges_for_billing
 
     charge_config = resolve_charge_config_from_post(request)
+    fees = resolve_customer_fees(
+        installments_data, charge_config, waive=request.POST.get('waive_customer_fee') == '1',
+    )
+    total = sum(d['amount'] for d in installments_data) + sum(fee for _, fee in fees)
 
     billing = Billing.objects.create(
         client=order.client_property.client,
@@ -1427,16 +1452,15 @@ def _billing_create_post(request, order, task):
     )
 
     apply_discount = resolve_apply_discount(charge_config, installment_count=len(installments_data))
-    for i, d in enumerate(installments_data, 1):
+    for i, (d, (method, fee)) in enumerate(zip(installments_data, fees), 1):
         snapshot = installment_charge_snapshot(charge_config, d['due_date'], apply_discount)
         Installment.objects.create(
             billing=billing,
             installment_number=i,
             due_date=d['due_date'],
-            amount=d['amount'],
-            payment_method_id=resolve_installment_payment_method_id(
-                d['payment_method_id'], charge_config
-            ),
+            amount=d['amount'] + fee,
+            customer_surcharge=fee,
+            payment_method=method,
             status=Installment.Status.PENDENTE,
             **snapshot,
         )
@@ -1623,12 +1647,24 @@ def billing_detail(request, pk):
         })
     comms_timeline.sort(key=lambda x: x['sent_at'], reverse=True)
 
+    # Taxa do cliente na baixa: mesma cotação usada pelo servidor ao receber.
+    from services.payment_fees import receipt_quote
+    receipt_quotes = {}
+    for inst in installments:
+        if inst.status not in (Installment.Status.PAGO, Installment.Status.CANCELADO):
+            quote = receipt_quote(inst)
+            receipt_quotes[str(inst.pk)] = {
+                **quote, 'base': str(quote['base']), 'planned_fee': str(quote['planned_fee']),
+                'fixed_charged': list(quote['fixed_charged']),
+            }
+
     context = {
         'billing': billing,
         'installments': installments,
         'payment_methods': payment_methods,
         'gateway_config': gateway_config,
         'comms_timeline': comms_timeline,
+        'receipt_quotes': receipt_quotes,
         'title': f'Cobrança #{billing.number}'
     }
     return render(request, 'services/finance/billing_detail.html', context)
@@ -1640,6 +1676,7 @@ def installment_pay(request, pk):
     """Dá baixa manual em uma parcela, suportando múltiplos meios de pagamento."""
     installment = get_object_or_404(Installment, pk=pk)
     from services.payment_channels import public_generation_blocked
+    from services.payment_fees import apply_receipt_fees, calculate_fee, receipt_quote, terms_for_method
     if public_generation_blocked(installment.billing):
         messages.error(request, 'Conclua este recebimento pelo PDV.')
         return redirect('billing_detail', pk=installment.billing_id)
@@ -1652,9 +1689,10 @@ def installment_pay(request, pk):
         if not method_ids:
             # Fallback para o comportamento antigo (único select)
             method_ids = [request.POST.get('payment_method')]
-            amounts = [installment.amount - installment.get_total_paid()]
+            amounts = [str(receipt_quote(installment)['base'])]
         
         total_this_time = Decimal('0.00')
+        receipts = []
         
         for m_id, amt, dt in zip(method_ids, amounts, request.POST.getlist('payment_date[]')):
             if not m_id or not amt: continue
@@ -1670,9 +1708,16 @@ def installment_pay(request, pk):
                     pay_date = safe_make_aware(datetime.fromisoformat(dt))
                 except ValueError:
                     pass
-            
-            # Cria o registro de pagamento real
-            from services.payment_fees import calculate_fee, terms_for_method
+            receipts.append((method, amt_decimal, pay_date))
+
+        # Os valores vêm sem a taxa do método; a parcela passa a incluir a que se aplica.
+        customer_fees_due = apply_receipt_fees(
+            installment, [(method, amount) for method, amount, _ in receipts],
+            waive=request.POST.get('waive_customer_fee') == '1',
+        ) if receipts else []
+
+        for (method, amount, pay_date), customer_fee in zip(receipts, customer_fees_due):
+            amt_decimal = amount + customer_fee
             fee_terms = terms_for_method(method)
             fee = calculate_fee(amt_decimal, fee_terms)
             SalePayment.objects.create(
@@ -1761,7 +1806,8 @@ def _cancel_active_gateway_charges(installment):
 
 
 def _apply_installment_form_data(installment, post_data):
-    """Aplica due_date e payment_method_id de um POST a uma parcela existente."""
+    """Aplica due_date e payment_method_id de um POST a uma parcela existente,
+    recalculando a taxa cobrada do cliente conforme o método."""
     from datetime import date as date_type
     due_date_str = post_data.get('due_date', '').strip()
     payment_method_id = post_data.get('payment_method_id', '').strip()
@@ -1770,12 +1816,12 @@ def _apply_installment_form_data(installment, post_data):
             installment.due_date = date_type.fromisoformat(due_date_str)
         except ValueError:
             pass
-    if payment_method_id:
-        try:
-            installment.payment_method_id = int(payment_method_id)
-        except (ValueError, TypeError):
-            pass
     installment.save()
+    method = installment.payment_method
+    if payment_method_id.isdigit():
+        method = PaymentMethod.objects.filter(pk=payment_method_id).first() or method
+    from services.payment_fees import change_installment_method
+    change_installment_method(installment, method, waive=post_data.get('waive_customer_fee') == '1')
 
 
 @login_required

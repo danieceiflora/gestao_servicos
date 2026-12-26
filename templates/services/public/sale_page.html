@@ -141,6 +141,12 @@
                 <p class="text-xs font-bold text-slate-700">+ R$ {{ sale.surcharge|floatformat:"2" }}</p>
             </div>
             {% endif %}
+            {% if sale.payment_surcharge > 0 %}
+            <div class="flex items-center justify-between">
+                <p class="text-xs font-medium text-slate-500">Taxa do pagamento</p>
+                <p class="text-xs font-bold text-slate-700">+ R$ {{ sale.payment_surcharge|floatformat:"2" }}</p>
+            </div>
+            {% endif %}
             <div class="flex items-center justify-between pt-1">
                 <p class="text-xs font-bold uppercase tracking-wider text-slate-500">Total</p>
                 <p class="text-base font-black text-slate-900">R$ {{ sale.total_amount|floatformat:"2" }}</p>

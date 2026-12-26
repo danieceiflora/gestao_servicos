@@ -117,7 +117,10 @@ def handle_sale_creation(sender, instance, created, **kwargs):
 
     installments_data = getattr(instance, '_pending_installments_data', None)
     charge_config = getattr(instance, '_pending_charge_config', None)
-    billing = create_billing_for_sale(instance, installments_data, charge_config=charge_config)
+    billing = create_billing_for_sale(
+        instance, installments_data, charge_config=charge_config,
+        waive_customer_fee=getattr(instance, '_waive_customer_fee', False),
+    )
 
     if billing and billing.charge_config and billing.charge_config.auto_send_to_gateway:
         from pagamentos.views import auto_create_charges_for_billing

@@ -18,6 +18,7 @@ from services.models import (
     ProductVariant, Sale, SalePayment, StockMovement,
 )
 from services.payment_channels import pos_methods
+from services.payment_fees import customer_fees, fixed_charged_methods, shift_billing_surcharge, waiver_requested
 
 logger = logging.getLogger(__name__)
 WAIT = PaymentMethod.PosBehavior.WAIT_GATEWAY
@@ -47,8 +48,9 @@ def resolve_payment(row, client):
     if not method:
         raise ValueError('Método não disponível no PDV.')
     amount = _money(row.get('amount'))
-    tendered = _money(row.get('tendered'), amount)
-    if amount <= 0 or tendered < amount or (method.tipo_provedor != 'DINHEIRO' and tendered != amount):
+    tendered = _money(row['tendered']) if row.get('tendered') not in (None, '') else None
+    if amount <= 0 or (tendered is not None and (
+            tendered < amount or (method.tipo_provedor != 'DINHEIRO' and tendered != amount))):
         raise ValueError('Valor de pagamento inválido.')
     dynamic = method.tipo_provedor == 'PIX' and method.pix_type == PaymentMethod.PixType.DYNAMIC
     behavior = WAIT if dynamic else method.pos_behavior
@@ -60,6 +62,21 @@ def resolve_payment(row, client):
         if len(document) not in (11, 14):
             raise ValueError('Para gerar o PIX, configure o consumidor padrão em Configurações do PDV ou selecione um cliente com CPF/CNPJ.' if not client else 'O cliente vinculado à venda precisa de CPF/CNPJ para gerar o PIX. Atualize o cadastro.')
     return method, amount, tendered, behavior
+
+
+def price_rows(rows, *, fixed_charged=(), waive=False):
+    """Soma a taxa do cliente às linhas de resolve_payment:
+    (método, total, taxa, valor recebido, comportamento)."""
+    fees = customer_fees([(r[0], r[1]) for r in rows], fixed_charged=fixed_charged, waive=waive)
+    priced = []
+    for (method, base, tendered, behavior), fee in zip(rows, fees):
+        total = base + fee
+        if tendered is None or method.tipo_provedor != 'DINHEIRO':
+            tendered = total
+        if tendered < total:
+            raise ValueError(f'O valor recebido em {method.descricao} deve cobrir a taxa: {_brl(total)}.')
+        priced.append((method, total, fee, tendered, behavior))
+    return priced
 
 
 def record_manual(inst, sale, tendered):
@@ -85,10 +102,10 @@ def record_manual(inst, sale, tendered):
 
 
 def add_parts(sale, rows, start_number=1):
-    for number, (method, amount, tendered, behavior) in enumerate(rows, start_number):
+    for number, (method, amount, fee, tendered, behavior) in enumerate(rows, start_number):
         inst = Installment.objects.create(
             billing=sale.billing, installment_number=number, due_date=local_today(),
-            amount=amount, payment_method=method, pos_payment_behavior=behavior,
+            amount=amount, customer_surcharge=fee, payment_method=method, pos_payment_behavior=behavior,
         )
         if behavior == PaymentMethod.PosBehavior.RECEIVED_NOW:
             record_manual(inst, sale, tendered)
@@ -118,8 +135,11 @@ def start_checkout(payload, user):
     paid = sum((r[1] for r in rows), Decimal('0'))
     if not rows or paid != sale.total_amount:
         raise ValueError(payment_sum_error(paid, sale.total_amount))
+    rows = price_rows(rows, waive=waiver_requested(payload.get('waive_customer_fee'), user))
+    sale.payment_surcharge = sum((r[2] for r in rows), Decimal('0'))
+    sale.total_amount += sale.payment_surcharge
     sale.pos_checkout_key, sale.status = key, PENDING
-    sale.save(update_fields=['pos_checkout_key', 'status', 'updated_at'])
+    sale.save(update_fields=['pos_checkout_key', 'status', 'payment_surcharge', 'total_amount', 'updated_at'])
     if Billing.objects.filter(sale=sale).exists():
         raise ValueError('Esta venda já possui faturamento. Verifique antes de receber no caixa.')
     Billing.objects.create(sale=sale, client=sale.client, total_amount=sale.total_amount)
@@ -275,7 +295,8 @@ def cancel_pending_pix(inst):
 
 
 @transaction.atomic
-def replace_part(sale_id, installment_id, payments):
+def replace_part(sale_id, installment_id, payments, *, waive_customer_fee=False):
+    """`payments` soma o saldo sem taxa: sai a taxa da forma antiga e entra a das novas."""
     sale = lock_sale(sale_id)
     if sale.status != PENDING:
         raise ValueError('A venda não está aguardando pagamento.')
@@ -283,13 +304,17 @@ def replace_part(sale_id, installment_id, payments):
     if not inst or inst.status in (Installment.Status.PAGO, Installment.Status.CANCELADO):
         raise ValueError('Somente valores ainda não recebidos podem ser substituídos.')
     rows = [resolve_payment(row, sale.client) for row in payments]
-    if not rows or sum((r[1] for r in rows), Decimal('0')) != inst.amount:
-        raise ValueError('A soma deve corresponder ao saldo desta parte.')
+    if not rows or sum((r[1] for r in rows), Decimal('0')) != inst.base_amount:
+        raise ValueError(f'A soma deve corresponder ao saldo desta parte sem a taxa ({_brl(inst.base_amount)}).')
+    rows = price_rows(rows, fixed_charged=fixed_charged_methods(inst), waive=waive_customer_fee)
     if inst.pos_payment_behavior == WAIT and not cancel_pending_pix(inst):
         return sale  # Commit the competing payment; do not replace it.
     inst.status = Installment.Status.CANCELADO
     inst.save(update_fields=['status'])
     last = sale.billing.installments.order_by('-installment_number').first().installment_number
+    # `sale` já está travada nesta instância; a cobrança precisa apontar para ela.
+    sale.billing.sale = sale
+    shift_billing_surcharge(sale.billing, sum((r[2] for r in rows), Decimal('0')) - inst.customer_surcharge)
     add_parts(sale, rows, last + 1)
     refresh_billing(sale.billing)
     finish_if_ready(sale)
@@ -319,6 +344,8 @@ def checkout_data(sale):
         charge = attempt.charge if attempt else None
         parts.append({
             'id': inst.pk, 'method': inst.payment_method.descricao, 'amount': str(inst.amount),
+            'base': str(inst.base_amount), 'fee': str(inst.customer_surcharge),
+            'fixed_charged': list(fixed_charged_methods(inst)) if inst.pos_payment_behavior == WAIT else [],
             'paid': inst.status == Installment.Status.PAGO, 'behavior': inst.pos_payment_behavior,
             'charge_status': charge.status if charge else '', 'message': attempt.message if attempt else '',
             'qr_code': charge.pix_qrcode if charge else '', 'copy_paste': charge.pix_copy_paste if charge else '',
@@ -328,6 +355,7 @@ def checkout_data(sale):
     return {
         'ok': True, 'sale_id': sale.pk, 'number': sale.number, 'status': sale.status,
         'finalized': finalized, 'parts': parts, 'total': str(sale.total_amount),
+        'fee': str(sale.payment_surcharge),
         'received': str(sale.billing.get_total_paid()), 'remaining': str(sale.billing.get_remaining_balance()),
         'receipt_url': reverse('pos_receipt', args=[sale.number]) if finalized else None,
     }

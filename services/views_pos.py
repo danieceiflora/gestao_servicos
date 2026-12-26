@@ -192,6 +192,7 @@ def _save_cart(payload, session, user, finalize):
     if total < 0:
         raise ValueError('O total da venda não pode ser negativo.')
     sale.discount, sale.surcharge, sale.total_amount = discount, surcharge, total
+    sale.payment_surcharge = Decimal('0')  # Depende das formas de pagamento; entra no recebimento.
     if not finalize:
         sale.save()
         return sale
@@ -212,25 +213,29 @@ def _save_cart(payload, session, user, finalize):
         if method.pos_behavior == PaymentMethod.PosBehavior.DISABLED:
             raise ValueError(f'{method.descricao} não está disponível no PDV.')
         amount = _money(row.get('amount'))
-        tendered = _money(row.get('tendered'), amount)
-        change = tendered - amount if method.tipo_provedor == 'DINHEIRO' else Decimal('0')
-        if tendered < amount or (method.tipo_provedor != 'DINHEIRO' and tendered != amount):
+        tendered = _money(row['tendered']) if row.get('tendered') not in (None, '') else None
+        if tendered is not None and (tendered < amount or (method.tipo_provedor != 'DINHEIRO' and tendered != amount)):
             raise ValueError(f'Valor recebido inválido para {method.descricao}.')
         installments.append({'amount': amount, 'due_date': local_today(), 'payment_method_id': method.pk})
-        resolved.append((method, amount, tendered, change))
+        resolved.append((method, amount, tendered, method.pos_behavior))
+    from services.payment_fees import waiver_requested
+    from services.pos_payments import price_rows
+    sale._waive_customer_fee = waiver_requested(payload.get('waive_customer_fee'), user)
+    resolved = price_rows(resolved, waive=sale._waive_customer_fee)
     sale._pending_installments_data = installments
     sale.status = Sale.Status.FINALIZADA
     sale.stock_reduced = True
     sale.save()
     billing = sale.billing
     installments_by_method = {}
-    for inst in billing.installments.all():
+    for inst in billing.installments.order_by('installment_number'):
         installments_by_method.setdefault(inst.payment_method_id, []).append(inst)
     for item in saved_items:
         target = item.variant if item.variant else item.product
         target.reduce_stock(item.quantity, user=user, reason=StockMovement.Reason.VENDA_DIRETA,
                             notes=f'Frente de Caixa — Venda #{sale.number}')
-    for method, amount, tendered, change in resolved:
+    for method, amount, _, tendered, _ in resolved:
+        change = tendered - amount
         inst = installments_by_method[method.pk].pop(0)
         if method.pos_behavior == PaymentMethod.PosBehavior.RECEIVED_NOW:
             from services.payment_fees import calculate_fee, terms_for_method

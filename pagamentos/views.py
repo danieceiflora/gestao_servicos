@@ -383,6 +383,7 @@ def installment_update(request, installment_pk):
             # cobrança ativa no gateway, ela já é atualizada com os novos termos.
             locked.due_date = new_due_date
             locked.amount = new_amount
+            locked.customer_surcharge = min(locked.customer_surcharge, new_amount)
             locked.discount_type = discount_type
             locked.discount_value = discount_value
             locked.discount_due_days = discount_due_days

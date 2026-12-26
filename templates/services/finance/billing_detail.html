@@ -77,6 +77,9 @@
                 {% if billing.discount > 0 %}
                     <p class="text-xs font-bold text-red-500 mt-1">Desconto Aplicado: R$ {{ billing.discount|floatformat:2 }}</p>
                 {% endif %}
+                {% if billing.customer_surcharge > 0 %}
+                    <p class="text-xs font-bold text-amber-700 mt-1">Inclui taxa do pagamento: R$ {{ billing.customer_surcharge|floatformat:2 }}</p>
+                {% endif %}
             </div>
 
             {% with balance=billing.get_remaining_balance %}
@@ -150,6 +153,9 @@
                         <div class="text-right">
                             <p class="text-[10px] font-black text-slate-400 uppercase tracking-widest mb-0.5">Valor</p>
                             <p class="text-xl font-black text-slate-900 tracking-tight">R$ {{ inst.amount|floatformat:2 }}</p>
+                            {% if inst.customer_surcharge > 0 %}
+                            <p class="text-[9px] font-bold text-amber-700 uppercase">Taxa do pagamento: R$ {{ inst.customer_surcharge|floatformat:2 }}</p>
+                            {% endif %}
                             {% with paid=inst.get_total_paid balance=inst.get_remaining_balance %}
                                 {% if paid > 0 %}
                                     <p class="text-[9px] font-bold text-blue-500 uppercase">Recebido: R$ {{ paid|floatformat:2 }}</p>
@@ -465,10 +471,10 @@
                         <div class="grid grid-cols-1 md:grid-cols-2 gap-4">
                             <div class="space-y-1.5">
                                 <label class="block text-[10px] font-black text-slate-400 uppercase tracking-widest ml-1">Meio de Pagto</label>
-                                <select name="payment_method[]" required class="w-full bg-white border-2 border-slate-200 rounded-2xl px-4 py-3 text-sm font-bold text-slate-700 focus:border-blue-500 outline-none transition-all">
+                                <select name="payment_method[]" required onchange="calculateBalance()" class="w-full bg-white border-2 border-slate-200 rounded-2xl px-4 py-3 text-sm font-bold text-slate-700 focus:border-blue-500 outline-none transition-all">
                                     <option value="">Selecione...</option>
                                     {% for pm in payment_methods %}
-                                    <option value="{{ pm.id }}">{{ pm.descricao }}</option>
+                                    <option value="{{ pm.id|unlocalize }}" data-fee-percent="{{ pm.customer_fee_percent|unlocalize }}" data-fee-fixed="{{ pm.customer_fee_fixed|unlocalize }}">{{ pm.descricao }}</option>
                                     {% endfor %}
                                 </select>
                             </div>
@@ -487,6 +493,12 @@
                 <button type="button" onclick="addRow()" class="w-full py-3 border-2 border-dashed border-slate-200 rounded-2xl text-[10px] font-black text-slate-400 uppercase tracking-widest hover:border-slate-300 hover:text-slate-500 transition-all flex items-center justify-center gap-2">
                     <i data-lucide="plus" class="w-3 h-3"></i> Adicionar Outro Meio
                 </button>
+
+                <div id="pay-fee-summary" class="hidden rounded-2xl border border-amber-200 bg-amber-50 p-4 text-sm text-amber-900 space-y-2">
+                    <div class="flex justify-between"><span>Taxa do pagamento</span><strong id="pay-fee-total"></strong></div>
+                    <div class="flex justify-between"><span class="font-bold">Total a receber do cliente</span><strong id="pay-grand-total" class="text-lg"></strong></div>
+                    <label class="flex items-center gap-2 text-xs"><input type="checkbox" name="waive_customer_fee" id="pay-waive-fee" value="1" onchange="calculateBalance()" class="h-4 w-4 rounded border-slate-300"> Não cobrar a taxa do pagamento</label>
+                </div>
 
                 <div class="flex gap-3 pt-4 border-t border-slate-100">
                     <button type="button" onclick="closePayModal()" class="flex-1 px-6 py-3 rounded-2xl text-xs font-bold text-slate-500 hover:bg-slate-50 transition-all">Cancelar</button>
@@ -616,10 +628,14 @@
     </div>
 </div>
 
+{{ receipt_quotes|json_script:"receipt-quotes" }}
+<script src="{% static 'js/customer-fee.js' %}"></script>
 <script>
     /* ---- Baixa Manual ---- */
     let currentInstallmentAmount = 0;
     let currentAlreadyPaid = 0;
+    let currentQuote = null;
+    const receiptQuotes = JSON.parse(document.getElementById('receipt-quotes').textContent);
 
     function getCurrentDateTime() {
         const now = new Date();
@@ -637,7 +653,10 @@
 
         form.action = `/financeiro/parcelas/${id}/pagar/`;
 
-        const remaining = currentInstallmentAmount - currentAlreadyPaid;
+        // Quando a taxa ainda depende da forma escolhida, os valores são digitados sem ela.
+        currentQuote = receiptQuotes[id];
+        document.getElementById('pay-waive-fee').checked = false;
+        const remaining = parseFloat(currentQuote.base);
 
         desc.textContent = `Parcela #${number} de ${formatBRL(currentInstallmentAmount)}`;
         if (currentAlreadyPaid > 0) {
@@ -648,6 +667,7 @@
         const firstRow = container.querySelector('.payment-row');
         container.innerHTML = '';
         container.appendChild(firstRow);
+        firstRow.querySelector('select').value = currentQuote.planned_method || '';
 
         firstRow.querySelector('.amount-input').value = remaining.toFixed(2);
         firstRow.querySelector('.date-input').value = getCurrentDateTime();
@@ -686,7 +706,15 @@
         document.querySelectorAll('.amount-input').forEach(input => {
             if (input.value) totalInput += parseFloat(input.value);
         });
-        const remaining = currentInstallmentAmount - currentAlreadyPaid - totalInput;
+        const parts = Array.from(document.querySelectorAll('.payment-row')).map(row => CustomerFee.fromOption(
+            row.querySelector('select').selectedOptions[0], row.querySelector('.amount-input').value));
+        const waive = document.getElementById('pay-waive-fee').checked;
+        const sum = values => values.reduce((a, b) => a + b, 0);
+        const fee = sum(CustomerFee.receipt(currentQuote, parts, {waive}));
+        document.getElementById('pay-fee-summary').classList.toggle('hidden', !sum(CustomerFee.receipt(currentQuote, parts)));
+        document.getElementById('pay-fee-total').textContent = `+ ${formatBRL(fee)}`;
+        document.getElementById('pay-grand-total').textContent = formatBRL(totalInput + fee);
+        const remaining = parseFloat(currentQuote.base) - totalInput;
         const badge = document.getElementById('balance-badge');
         if (Math.abs(remaining) > 0.001) {
             badge.classList.remove('hidden');

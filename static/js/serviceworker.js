@@ -1,6 +1,7 @@
 // v9 elimina shells antigos que ainda podiam conter títulos de ajuda contextual.
 // CacheStorage é separado do IndexedDB: filas e mídias pendentes não são apagadas.
-const CACHE_NAME = 'gestao-servicos-v9';
+// v10 inclui a taxa do pagamento cobrada do cliente (customer-fee.js).
+const CACHE_NAME = 'gestao-servicos-v10';
 
 function isHelpPath(pathname) {
     return pathname === '/ajuda' || pathname.startsWith('/ajuda/');
@@ -19,6 +20,7 @@ const ASSETS_TO_CACHE = [
     '/app/',
     '/static/dist/output.css',
     '/static/js/offline-db.js',
+    '/static/js/customer-fee.js',
     '/static/js/offline-app.js',
     '/static/js/help-context.js',
     '/static/dourados-calhas.png',

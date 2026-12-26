@@ -33,7 +33,7 @@
             <dl class="grid grid-cols-2 gap-3 text-sm">
                 <div><dt class="text-slate-400">Origem</dt><dd class="font-bold">{{ product.get_registration_source_display }}</dd></div>
                 <div><dt class="text-slate-400">Criado em</dt><dd class="font-bold">{{ product.created_at|date:"d/m/Y H:i" }}</dd></div>
-                <div><dt class="text-slate-400">Responsável</dt><dd class="font-bold">{{ product.created_by.get_full_name|default:product.created_by.username|default:"—" }}</dd></div>
+                <div><dt class="text-slate-400">Responsável</dt><dd class="font-bold">{% if product.created_by %}{{ product.created_by.get_full_name|default:product.created_by.username }}{% else %}—{% endif %}</dd></div>
                 <div><dt class="text-slate-400">Atualizado em</dt><dd class="font-bold">{{ product.updated_at|date:"d/m/Y H:i" }}</dd></div>
                 <div><dt class="text-slate-400">Importação inicial</dt><dd>{% if product.source_import %}<a class="text-blue-600 font-bold" href="{% url 'product_import_history_detail' product.source_import_id %}">#{{ product.source_import_id }}</a>{% else %}—{% endif %}</dd></div>
                 <div><dt class="text-slate-400">Última importação</dt><dd>{% if product.last_import %}<a class="text-blue-600 font-bold" href="{% url 'product_import_history_detail' product.last_import_id %}">#{{ product.last_import_id }}</a>{% else %}—{% endif %}</dd></div>
@@ -49,6 +49,20 @@
                 </div>{% empty %}<p class="text-sm text-slate-400">Nenhuma alteração importada registrada.</p>{% endfor %}
             </div>
         </section>
+        {% if bulk_items %}
+        <section class="bg-white rounded-2xl border border-slate-200 p-5 lg:col-span-2">
+            <h2 class="font-bold text-slate-900 mb-4">Alterações por edição em massa</h2>
+            <div class="space-y-4 max-h-80 overflow-y-auto">
+                {% for item in bulk_items %}<div class="border-l-2 border-blue-200 pl-4">
+                    {% ifchanged item.bulk_edit_id %}
+                    {% if user.is_manager %}<a href="{% url 'product_bulk_detail' item.bulk_edit_id %}" class="text-sm font-bold text-blue-600">Lote #{{ item.bulk_edit_id }}</a>{% else %}<span class="text-sm font-bold text-slate-700">Lote #{{ item.bulk_edit_id }}</span>{% endif %}
+                    <p class="text-xs text-slate-500">{{ item.bulk_edit.applied_at|date:"d/m/Y H:i" }} • {{ item.bulk_edit.user|default:"—" }}</p>
+                    {% endifchanged %}
+                    <p class="mt-1 text-xs"><span class="font-bold">{{ item.field_label }}</span>: {{ item.old_display|default:"—" }} → {{ item.new_display|default:"—" }}{% if item.bulk_edit.status == 'DESFEITO' and not item.undo_note %} <span class="text-slate-500">(desfeito)</span>{% endif %}</p>
+                </div>{% endfor %}
+            </div>
+        </section>
+        {% endif %}
     </div>
 
     <!-- Stats -->

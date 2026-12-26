@@ -8,6 +8,7 @@ from django.views.decorators.cache import never_cache
 from django.views.decorators.http import require_GET, require_POST
 
 from services.models import Sale
+from services.payment_fees import waiver_requested
 from services.pos_payments import (
     cancel_checkout, checkout_data, ensure_pix, replace_part, start_checkout,
 )
@@ -80,7 +81,8 @@ def verify(request, pk):
 @checkout_access
 def replace(request, pk):
     payload = json.loads(request.body)
-    sale = replace_part(pk, payload.get('installment_id'), payload.get('payments', []))
+    sale = replace_part(pk, payload.get('installment_id'), payload.get('payments', []),
+                        waive_customer_fee=waiver_requested(payload.get('waive_customer_fee'), request.user))
     ensure_pix(pk)
     return JsonResponse(checkout_data(sale))
 
