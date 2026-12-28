@@ -1,0 +1,25 @@
+<form class="flex flex-wrap items-end gap-3" onsubmit="return false"
+      hx-get="{% url 'product_payment_prices' product.pk %}" hx-trigger="input delay:300ms"
+      hx-target="#payment-prices-result" hx-select="#payment-prices-result" hx-swap="outerHTML" hx-sync="this:replace">
+    <p class="w-full font-bold text-slate-900">{{ product.name }}</p>
+    {% if variants %}
+    <label class="flex-1 text-xs font-bold">Variação
+        <select name="variant" class="mt-1 w-full rounded-lg border p-2">
+            {% for item in variants %}<option value="{{ item.pk }}" {% if item.pk == variant.pk %}selected{% endif %}>{{ item.name }}</option>{% endfor %}
+        </select>
+    </label>
+    {% endif %}
+    <label class="text-xs font-bold">Quantidade
+        <input type="number" name="quantity" value="1" min="0.01" step="0.01" class="mt-1 w-full rounded-lg border p-2">
+    </label>
+</form>
+<div id="payment-prices-result" class="mt-4 space-y-2" aria-live="polite" data-copy-title="{{ copy_title }}">
+    {% if error %}
+    <p class="text-sm font-semibold text-red-600">{{ error }}</p>
+    {% else %}
+    <p class="text-xs text-slate-500">Preço unitário: {{ unit_price|brl }}</p>
+    {% if no_fee_names %}{% include 'services/partials/payment_price_row.html' with name=no_fee_names total=amount only %}{% endif %}
+    {% for option in fee_options %}{% include 'services/partials/payment_price_row.html' with name=option.method.descricao fee=option.fee total=option.total only %}{% endfor %}
+    {% if not no_fee_names and not fee_options %}<p class="text-sm text-slate-500">Nenhum método de pagamento ativo.</p>{% endif %}
+    {% endif %}
+</div>

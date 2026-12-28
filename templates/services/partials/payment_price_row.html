@@ -1,0 +1,4 @@
+<div data-price-row class="flex items-center justify-between gap-3 border-t border-slate-100 pt-2">
+    <span class="min-w-0"><span data-price-name class="block text-sm font-semibold text-slate-700">{{ name }}</span><span data-price-fee class="block text-xs text-slate-500">{% if fee %}Inclui taxa de {{ fee|brl }}{% endif %}</span></span>
+    <strong data-price-total class="shrink-0 text-lg text-slate-900">{% if total %}{{ total|brl }}{% endif %}</strong>
+</div>

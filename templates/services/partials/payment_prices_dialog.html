@@ -1,0 +1,21 @@
+{% load static l10n %}
+{# Consulta de preços por pagamento. O carrinho (PDV e venda) usa payment_methods; em /produtos o corpo vem por HTMX. #}
+<dialog id="payment-prices-dialog" aria-labelledby="payment-prices-title" class="fixed inset-0 z-[100] m-auto max-h-[calc(100dvh-2rem)] w-[min(620px,calc(100vw-2rem))] overflow-y-auto rounded-2xl border border-slate-200 bg-white p-0 shadow-2xl backdrop:bg-slate-950/60 backdrop:backdrop-blur-sm">
+    <div class="p-5">
+        <div class="flex justify-between">
+            <div>
+                <h2 id="payment-prices-title" class="text-xl font-bold text-slate-900">Preços por pagamento</h2>
+                <p class="mt-0.5 text-xs text-slate-500">Valor final para o cliente se pagar tudo em um único método.</p>
+            </div>
+            <button type="button" data-close-payment-prices class="flex h-9 w-9 items-center justify-center rounded-lg text-slate-400 hover:bg-slate-100 hover:text-slate-700" aria-label="Fechar"><i data-lucide="x" class="h-4 w-4"></i></button>
+        </div>
+        <div id="payment-prices-body" class="mt-4"></div>
+        <button type="button" id="payment-prices-copy" class="mt-4 w-full rounded-xl bg-slate-900 p-3 text-sm font-bold text-white transition-all hover:bg-slate-800 disabled:opacity-50" aria-live="polite">Copiar</button>
+    </div>
+    {% for method in payment_methods %}
+    <data hidden data-price-method value="{{ method.pk|unlocalize }}" data-name="{{ method.descricao }}" data-percent="{{ method.customer_fee_percent|unlocalize }}" data-fixed="{{ method.customer_fee_fixed|unlocalize }}"></data>
+    {% endfor %}
+    <template id="payment-price-row-template">{% include 'services/partials/payment_price_row.html' with name='' total='' only %}</template>
+</dialog>
+<script src="{% static 'js/customer-fee.js' %}"></script>
+<script src="{% static 'js/payment-prices.js' %}"></script>

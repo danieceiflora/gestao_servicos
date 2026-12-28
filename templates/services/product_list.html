@@ -164,6 +164,12 @@
                 </div>
             </div>
 
+            <div class="flex items-center justify-between p-3 bg-slate-50 rounded-2xl">
+                <p class="text-[10px] font-bold text-slate-400 uppercase tracking-tighter">Preço venda</p>
+                <button type="button" onclick="PaymentPrices.openProduct()" hx-get="{% url 'product_payment_prices' product.pk %}" hx-target="#payment-prices-body" hx-sync="#payment-prices-dialog:replace"
+                                    title="Ver preços por pagamento" aria-label="Ver preços por pagamento de {{ product.name }}" class="min-h-11 text-lg font-black text-slate-900 underline hover:text-blue-600">R$ {{ product.default_unit_price|money_br }}</button>
+            </div>
+
             <div class="flex gap-2">
                 <a href="{% url 'product_stock_history' product.pk %}" class="flex-1 flex items-center justify-center gap-2 py-3 bg-slate-100 text-slate-700 rounded-xl font-bold text-xs hover:bg-slate-200 transition-all">
                     <i data-lucide="history" class="h-4 w-4"></i>
@@ -244,7 +250,8 @@
                     </td>
                     <td class="px-6 py-4 text-right">
                         <div class="inline-flex flex-col items-end">
-                            <span class="text-sm font-black text-slate-900">R$ {{ product.default_unit_price|money_br }}</span>
+                            <button type="button" onclick="PaymentPrices.openProduct()" hx-get="{% url 'product_payment_prices' product.pk %}" hx-target="#payment-prices-body" hx-sync="#payment-prices-dialog:replace"
+                                    title="Ver preços por pagamento" aria-label="Ver preços por pagamento de {{ product.name }}" class="text-sm font-black text-slate-900 underline hover:text-blue-600">R$ {{ product.default_unit_price|money_br }}</button>
                             <span class="text-[9px] text-slate-400">Custo: R$ {{ product.preco_custo|money_br }}</span>
                         </div>
                     </td>
@@ -309,4 +316,5 @@
     </div>
     {% endif %}
 </div>
+{% include 'services/partials/payment_prices_dialog.html' %}
 {% endblock %}

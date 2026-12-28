@@ -1,0 +1,43 @@
+<form method="post" action="{% url 'supplier_quick_create' %}" class="ui-hx-form space-y-4 p-6"
+      hx-post="{% url 'supplier_quick_create' %}" hx-target="#supplier-quick-dialog" hx-sync="this:drop"
+      data-preserve-submit-button="true">
+    {% csrf_token %}
+    <h2 id="supplier-quick-title" class="text-lg font-bold text-slate-900">Novo fornecedor</h2>
+
+    {% if form.non_field_errors %}
+    <p class="text-sm text-red-600" role="alert">{{ form.non_field_errors.0 }}</p>
+    {% endif %}
+
+    {% if form.duplicate %}
+    <div class="flex items-center justify-between gap-3 rounded-lg border border-amber-200 bg-amber-50 p-3" role="alert">
+        <p class="min-w-0 text-sm text-amber-800">Já cadastrado: <strong>{{ form.duplicate.name }}</strong></p>
+        <button type="button" class="ui-button ui-button-secondary shrink-0"
+                data-supplier-id="{{ form.duplicate.pk }}" data-supplier-label="{{ form.duplicate }}">Usar este</button>
+    </div>
+    {% endif %}
+
+    <fieldset class="flex flex-wrap gap-4">
+        <legend class="sr-only">Tipo de fornecedor</legend>
+        {% for radio in form.client_type %}
+        <label for="{{ radio.id_for_label }}" class="flex cursor-pointer items-center gap-2 text-sm font-medium text-slate-700">
+            {{ radio.tag }} {{ radio.choice_label }}
+        </label>
+        {% endfor %}
+    </fieldset>
+    {% if form.client_type.errors %}<p class="text-xs text-red-600">{{ form.client_type.errors.0 }}</p>{% endif %}
+
+    {% for field in form %}
+    {% if field.name != 'client_type' %}
+    <div {% if field.name == 'cnpj' or field.name == 'trade_name' %}data-supplier-type="PJ"{% elif field.name == 'cpf' %}data-supplier-type="PF"{% endif %}>
+        <label for="{{ field.id_for_label }}" class="ui-label">{% if field.name == 'name' %}Nome / Razão Social *{% else %}{{ field.label }}{% endif %}</label>
+        {{ field }}
+        {% if field.errors %}<p class="mt-1 text-xs text-red-600">{{ field.errors.0 }}</p>{% endif %}
+    </div>
+    {% endif %}
+    {% endfor %}
+
+    <div class="flex justify-end gap-2">
+        <button type="button" class="ui-button ui-button-secondary" onclick="this.closest('dialog').close()">Cancelar</button>
+        <button type="submit" class="ui-button ui-button-primary">Salvar fornecedor</button>
+    </div>
+</form>

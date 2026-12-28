@@ -15,7 +15,7 @@ import calendar as _cal
 from core.formatting import format_money_br
 from core.tz_utils import local_today, safe_make_aware
 from .models import ServiceOrderTask, ServiceOrderTeam, Professional, User, ServicePayment, Sale, SaleItem, Product, StockMovement, PaymentMethod, SalePayment, Expense, ExpenseInstallment, Client, RecurrenceRule, FinanceSettings, BankAccount, InstallmentPayment, PaymentAttachment, FinancialCategory, SaleReturn, SaleReturnItem, SaleRefund, SaleRefundPayment, SaleRefundAttachment, ProductVariant, SaleSettings, ServiceOrder, Billing, Installment
-from .forms import SaleForm, SaleItemFormSet, PaymentMethodForm, ExpenseForm, ExpenseInstallmentFormSet, FinanceSettingsForm, SaleSettingsForm
+from .forms import SaleForm, SaleItemFormSet, PaymentMethodForm, ExpenseForm, ExpenseInstallmentFormSet, SupplierQuickForm, FinanceSettingsForm, SaleSettingsForm
 from .expense_engine import generate_expense_installments, split_expense_amount
 from django.http import HttpResponse, JsonResponse, FileResponse
 import csv
@@ -1991,6 +1991,24 @@ def expense_list(request):
         'active_menu': 'finance'
     }
     return render(request, 'services/finance/expense_list.html', context)
+
+@login_required
+@user_passes_test(is_manager)
+def supplier_quick_create(request):
+    """Cadastro rápido de fornecedor no modal da despesa (HTMX).
+
+    Erros voltam com status 200: o HTMX não troca conteúdo em respostas 4xx.
+    """
+    form = SupplierQuickForm(request.POST or None)
+    if request.method == 'POST' and form.is_valid():
+        supplier = form.save()
+        response = HttpResponse(status=204)
+        response['HX-Trigger'] = json.dumps({
+            'supplierCreated': {'id': str(supplier.pk), 'label': str(supplier)},
+        })
+        return response
+    return render(request, 'services/partials/supplier_quick_form.html', {'form': form})
+
 
 @login_required
 @user_passes_test(is_manager)

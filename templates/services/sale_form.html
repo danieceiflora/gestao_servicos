@@ -437,6 +437,7 @@
                             </div>
                             {% endif %}
                         </div>
+                        {% if not is_detail or can_edit %}<button type="button" onclick="PaymentPrices.openCart(globalTotal)" class="rounded-xl border border-slate-700 px-6 py-3 text-xs font-bold text-white transition-all hover:bg-slate-800">Ver por pagamento</button>{% endif %}
                         <button type="button" onclick="switchTab('payment')" class="bg-white text-slate-900 px-6 py-3 rounded-xl font-black text-xs hover:bg-slate-100 transition-all flex items-center justify-center gap-2">
                             PROSSEGUIR PARA PAGAMENTO <i data-lucide="arrow-right" class="w-4 h-4"></i>
                         </button>
@@ -477,6 +478,7 @@
                             <span class="text-[10px] font-bold text-slate-400 uppercase tracking-widest block">Total Líquido</span>
                             <span id="display-total-final" class="text-3xl font-black text-slate-900">R$ 0,00</span>
                             <span id="display-customer-fee" class="hidden text-xs font-semibold text-amber-700"></span>
+                            {% if not is_detail or can_edit %}<button type="button" onclick="PaymentPrices.openCart(globalTotal)" class="text-xs font-bold text-blue-600 hover:text-blue-700">Ver por pagamento</button>{% endif %}
                         </div>
                     </div>
                 </div>
@@ -740,6 +742,7 @@
         </td>
     </tr>
 </template>
+{% include 'services/partials/payment_prices_dialog.html' %}
 {% endblock %}
 
 {% block extra_js %}

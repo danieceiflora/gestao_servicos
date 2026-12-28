@@ -76,6 +76,7 @@ urlpatterns = [
     
     # --- CONTAS A PAGAR (DESPESAS) ---
     path('financeiro/contas-a-pagar/', views_finance.expense_list, name='expense_list'),
+    path('financeiro/fornecedores/criacao-rapida/', views_finance.supplier_quick_create, name='supplier_quick_create'),
     path('financeiro/contas-a-pagar/novo/', views_finance.expense_create, name='expense_create'),
     path('financeiro/contas-a-pagar/<uuid:pk>/editar/', views_finance.expense_edit, name='expense_edit'),
     path('financeiro/contas-a-pagar/<uuid:pk>/excluir/', views_finance.expense_delete, name='expense_delete'),
@@ -128,6 +129,7 @@ urlpatterns = [
     path('produtos/<int:pk>/historico/', views_stock.product_stock_history, name='product_stock_history'),
     path('produtos/buscar-materia-prima/', views_stock.search_materia_prima, name='search_materia_prima'),
     path('produtos/<int:pk>/precos/', views_stock.get_product_prices, name='product_prices'),
+    path('produtos/<int:pk>/precos-por-pagamento/', views_stock.product_payment_prices, name='product_payment_prices'),
     path('estoque/movimentacao/novo/', views_stock.StockMovementCreateView.as_view(), name='stock_movement_create'),
     path('estoque/notas-entrada/', views_stock.PurchaseInvoiceListView.as_view(), name='purchase_invoice_list'),
     path('estoque/notas-entrada/importar/', views_stock.purchase_invoice_import_preview, name='purchase_invoice_import_preview'),

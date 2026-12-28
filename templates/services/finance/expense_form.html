@@ -38,7 +38,15 @@
                 <div class="grid grid-cols-1 md:grid-cols-2 gap-6">
                     <div class="space-y-2">
                         <label for="{{ form.supplier.id_for_label }}" class="text-sm font-medium leading-none text-slate-700">Fornecedor *</label>
-                        {% render_field form.supplier class="flex h-10 w-full rounded-md border border-slate-300 bg-transparent px-3 py-2 text-sm placeholder:text-slate-400 focus:outline-none focus:ring-2 focus:ring-slate-400 focus:ring-offset-2 disabled:cursor-not-allowed disabled:opacity-50" %}
+                        <div class="flex gap-2">
+                            {% render_field form.supplier class="flex h-10 min-w-0 flex-1 rounded-md border border-slate-300 bg-transparent px-3 py-2 text-sm placeholder:text-slate-400 focus:outline-none focus:ring-2 focus:ring-slate-400 focus:ring-offset-2 disabled:cursor-not-allowed disabled:opacity-50" %}
+                            <button type="button" hx-get="{% url 'supplier_quick_create' %}" hx-target="#supplier-quick-dialog"
+                                    aria-haspopup="dialog" aria-label="Cadastrar novo fornecedor"
+                                    class="inline-flex h-10 shrink-0 items-center justify-center rounded-md border border-slate-300 bg-white px-3 text-sm font-medium text-slate-700 hover:bg-slate-50">
+                                <i data-lucide="plus" class="h-4 w-4 mr-1"></i>
+                                Novo
+                            </button>
+                        </div>
                         {% if form.supplier.errors %}<span class="text-xs text-red-500">{{ form.supplier.errors|striptags }}</span>{% endif %}
                     </div>
 
@@ -187,6 +195,10 @@
             </button>
         </div>
     </form>
+
+    <!-- Fora do #expense-form: Enter no modal não pode salvar a despesa -->
+    <dialog id="supplier-quick-dialog" class="ui-modal" aria-labelledby="supplier-quick-title"
+            data-supplier-select="{{ form.supplier.id_for_label }}"></dialog>
 </div>
 
 <script>
@@ -273,4 +285,5 @@
 
 {% block extra_js %}
 <script src="{% static 'js/financial-category-picker.js' %}" defer></script>
+<script src="{% static 'js/supplier-quick-create.js' %}" defer></script>
 {% endblock %}

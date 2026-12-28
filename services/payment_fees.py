@@ -64,6 +64,16 @@ def customer_fees(parts, *, fixed_charged=(), waive=False):
     return fees
 
 
+def payment_options(amount):
+    """Métodos ativos com a taxa e o total que o cliente pagará por `amount`."""
+    from services.models import PaymentMethod
+    options = []
+    for method in PaymentMethod.objects.filter(ativo=True).order_by('descricao', 'pk'):
+        fee, = customer_fees([(method, amount)])
+        options.append({'method': method, 'fee': fee, 'total': amount + fee})
+    return options
+
+
 def _percent_of(base, percent):
     return (base * Decimal(str(percent)) / Decimal('100')).quantize(CENT, rounding=ROUND_HALF_UP)
 

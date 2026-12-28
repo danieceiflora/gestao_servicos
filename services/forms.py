@@ -1337,6 +1337,67 @@ class ExpenseForm(forms.ModelForm):
         return cleaned_data
 
 
+class SupplierQuickForm(forms.ModelForm):
+    """Cadastro rápido de fornecedor em modal. Bloqueia nome ou documento já
+    cadastrado; o existente fica em `self.duplicate` para a tela oferecê-lo."""
+
+    client_type = forms.ChoiceField(
+        label='Tipo', initial='PJ',
+        choices=[('PJ', 'Pessoa Jurídica'), ('PF', 'Pessoa Física')],
+        widget=forms.RadioSelect,
+    )
+
+    class Meta:
+        model = Supplier
+        fields = ['client_type', 'name', 'trade_name', 'cnpj', 'cpf', 'phone', 'email']
+        widgets = {
+            'name': forms.TextInput(attrs={'class': 'ui-input', 'autocomplete': 'off'}),
+            'trade_name': forms.TextInput(attrs={'class': 'ui-input', 'autocomplete': 'off'}),
+            'cnpj': forms.TextInput(attrs={'class': 'ui-input', 'inputmode': 'numeric', 'placeholder': '00.000.000/0000-00', 'autocomplete': 'off'}),
+            'cpf': forms.TextInput(attrs={'class': 'ui-input', 'inputmode': 'numeric', 'placeholder': '000.000.000-00', 'autocomplete': 'off'}),
+            'phone': forms.TextInput(attrs={'class': 'ui-input', 'type': 'tel', 'placeholder': '(00) 00000-0000', 'autocomplete': 'off'}),
+            'email': forms.EmailInput(attrs={'class': 'ui-input', 'autocomplete': 'off'}),
+        }
+
+    def __init__(self, *args, **kwargs):
+        kwargs.setdefault('auto_id', 'supplier_quick_%s')
+        super().__init__(*args, **kwargs)
+        self.initial['client_type'] = 'PJ'
+        self.duplicate = None
+
+    def clean_name(self):
+        return ' '.join(self.cleaned_data['name'].split())
+
+    def clean(self):
+        from .utils_nfe_import import find_supplier_by_cnpj, find_supplier_by_cpf, find_supplier_by_name, format_cnpj
+
+        data = super().clean()
+        is_pf = data.get('client_type') == 'PF'
+
+        # O campo do outro tipo fica oculto na tela: descarta o que sobrou nele.
+        for field in (('cnpj', 'trade_name') if is_pf else ('cpf',)):
+            data[field] = None
+            self.errors.pop(field, None)
+
+        field, length, find = ('cpf', 11, find_supplier_by_cpf) if is_pf else ('cnpj', 14, find_supplier_by_cnpj)
+        if data.get(field):
+            digits = ''.join(c for c in data[field] if c in '0123456789')
+            if len(digits) != length:
+                self.add_error(field, f'{field.upper()} deve ter {length} dígitos.')
+            else:
+                data[field] = f'{digits[:3]}.{digits[3:6]}.{digits[6:9]}-{digits[9:]}' if is_pf else format_cnpj(digits)
+                self._block_duplicate(field, find(digits), f'Já existe um fornecedor com este {field.upper()}.')
+
+        if data.get('name'):
+            self._block_duplicate('name', find_supplier_by_name(data['name']), 'Já existe um fornecedor com este nome.')
+        return data
+
+    def _block_duplicate(self, field, supplier, message):
+        if supplier:
+            self.duplicate = self.duplicate or supplier
+            self.add_error(field, message)
+
+
 # --- PURCHASE INVOICE (NOTA DE ENTRADA) FORMS ---
 
 class PurchaseInvoiceXMLUploadForm(forms.Form):

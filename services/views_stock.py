@@ -8,7 +8,7 @@ from django.db.models import Q, Sum, F, ExpressionWrapper, DecimalField, Count
 from django.db.models.functions import Coalesce
 from django.forms import inlineformset_factory
 import hashlib
-from decimal import Decimal
+from decimal import Decimal, ROUND_HALF_UP
 from django.http import JsonResponse
 from django.db import transaction
 from django.utils import timezone
@@ -28,6 +28,8 @@ from .utils_nfe_import import (
 )
 from .utils_product_import import parse_bling_rows
 from .utils.product_bulk import filter_products
+from .payment_fees import CENT, payment_options
+from core.formatting import decimal_from_display
 
 class ManagerRequiredMixin(UserPassesTestMixin):
     def test_func(self):
@@ -47,6 +49,39 @@ def get_product_prices(request, pk):
         'max_stock': float(product.max_stock),
         'unit_type': product.get_unit_type_display(),
     })
+
+@login_required
+def product_payment_prices(request, pk):
+    """Painel com o valor final do produto em cada método de pagamento."""
+    product = get_object_or_404(Product, pk=pk)
+    variants = list(product.variants.filter(is_active=True).order_by('name', 'pk'))
+    variant = None
+    if variants:
+        chosen = request.GET.get('variant')
+        variant = next((v for v in variants if str(v.pk) == chosen), variants[0])
+    unit_price = product.default_unit_price + (variant.additional_price if variant else 0)
+    context = {'product': product, 'variants': variants, 'variant': variant, 'unit_price': unit_price}
+
+    quantity = decimal_from_display(request.GET.get('quantity', '1'))
+    # Limites de SaleItem.quantity: duas casas e dez dígitos.
+    if quantity is None or not quantity.is_finite() or not CENT <= quantity < Decimal('100000000'):
+        context['error'] = 'Informe uma quantidade maior que zero.'
+    elif unit_price <= 0:
+        context['error'] = 'Este produto está sem preço de venda.'
+    else:
+        quantity = quantity.quantize(CENT, rounding=ROUND_HALF_UP)
+        amount = (unit_price * quantity).quantize(CENT, rounding=ROUND_HALF_UP)
+        options = payment_options(amount)
+        name = f'{product.name} — {variant.name}' if variant else product.name
+        shown_quantity = f'{quantity.normalize():f}'.replace('.', ',')
+        unit = product.get_unit_type_display().rpartition('(')[2].rstrip(')')  # "Unidade (un)" -> "un"
+        context.update(
+            amount=amount,
+            no_fee_names=', '.join(o['method'].descricao for o in options if not o['fee']),
+            fee_options=[o for o in options if o['fee']],
+            copy_title=name if quantity == 1 else f'{name} ({shown_quantity} {unit})',
+        )
+    return render(request, 'services/partials/product_payment_prices.html', context)
 
 @login_required
 def search_materia_prima(request):

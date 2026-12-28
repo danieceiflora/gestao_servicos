@@ -235,6 +235,36 @@ def find_supplier_by_cnpj(cnpj):
     return None
 
 
+def find_supplier_by_cpf(cpf):
+    """Equivalente a `find_supplier_by_cnpj` para pessoa física."""
+    from .models import Supplier
+
+    digits = re.sub(r'\D', '', cpf or '')
+    if not digits:
+        return None
+    for supplier in Supplier.objects.exclude(cpf__isnull=True).exclude(cpf=''):
+        if re.sub(r'\D', '', supplier.cpf) == digits:
+            return supplier
+    return None
+
+
+def find_supplier_by_name(name):
+    """Casa o nome ignorando maiúsculas e espaços sobrando. Compara em Python
+    porque o `iexact` do SQLite não trata letras acentuadas."""
+    from .models import Supplier
+
+    def normalize(value):
+        return ' '.join((value or '').split()).casefold()
+
+    target = normalize(name)
+    if not target:
+        return None
+    for supplier in Supplier.objects.all():
+        if normalize(supplier.name) == target:
+            return supplier
+    return None
+
+
 def format_cnpj(digits):
     if len(digits) != 14:
         return digits

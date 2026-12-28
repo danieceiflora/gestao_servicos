@@ -15,6 +15,7 @@ import logging
 from core.formatting import format_money_br
 from core.tz_utils import safe_make_aware
 from .notifications import queue_push_notification
+from .payment_fees import payment_options
 from django.http import HttpResponse, JsonResponse
 from django.views.decorators.csrf import csrf_exempt
 from .utils.pdf_generator import BudgetPDFGenerator, CompletionPDFGenerator
@@ -2247,16 +2248,6 @@ def uppy_upload(request):
 # PÁGINA PÚBLICA DE CONFIRMAÇÃO DE VISITA (sem login)
 # ---------------------------------------------------------------------------
 
-def _public_payment_options(amount):
-    """Formas de pagamento com a taxa e o total que o cliente pagará por `amount`."""
-    from services.payment_fees import customer_fees
-    options = []
-    for method in PaymentMethod.objects.filter(ativo=True).order_by('descricao'):
-        fee, = customer_fees([(method, amount)])
-        options.append({'method': method, 'fee': fee, 'total': amount + fee})
-    return options
-
-
 def public_os_page(request, token):
     from integracoes.models import SystemConfig
     from django.urls import reverse
@@ -2327,7 +2318,7 @@ def public_os_page(request, token):
             'is_paid': is_paid,
             'show_approval': show_approval,
             'unapproved_exec': unapproved_exec if show_approval else None,
-            'payment_options': _public_payment_options(unapproved_exec.billing_value_net) if show_approval else [],
+            'payment_options': payment_options(unapproved_exec.billing_value_net) if show_approval else [],
             'needs_action': needs_action,
         })
 
@@ -2518,7 +2509,7 @@ def task_public_confirmation(request, token):
     )
     billing_value = task.billing_value
 
-    payment_options = _public_payment_options(task.billing_value_net)
+    method_options = payment_options(task.billing_value_net)
 
     already_responded = task.whatsapp_confirmation_status in (
         ServiceOrderTask.WhatsAppConfirmationStatus.CONFIRMADO,
@@ -2587,7 +2578,7 @@ def task_public_confirmation(request, token):
         'config': config,
         'task_items': task_items,
         'billing_value': billing_value,
-        'payment_options': payment_options,
+        'payment_options': method_options,
         'billing_value_net': task.billing_value_net,
     })
 
