@@ -9,7 +9,7 @@ from django.db.models.functions import Coalesce
 from django.forms import inlineformset_factory
 import hashlib
 from decimal import Decimal, ROUND_HALF_UP
-from django.http import JsonResponse
+from django.http import HttpResponse, JsonResponse
 from django.db import transaction
 from django.utils import timezone
 from .models import (
@@ -18,7 +18,7 @@ from .models import (
 )
 from integracoes.models import SystemConfig
 from .forms import (
-    ProductForm, StockMovementForm, ProductImportForm, ProductCompositionFormSet, ProductVariantFormSet,
+    ProductForm, ProductQuickPriceForm, StockMovementForm, ProductImportForm, ProductCompositionFormSet, ProductVariantFormSet,
     PurchaseInvoiceForm, PurchaseInvoiceItemForm, PurchaseInvoiceItemFormSet, PurchaseInvoiceXMLUploadForm,
 )
 from .utils_nfe_import import (
@@ -27,6 +27,7 @@ from .utils_nfe_import import (
     _update_product_fiscal,
 )
 from .utils_product_import import parse_bling_rows
+from .utils.bom import composites_using, refresh_composite_costs
 from .utils.product_bulk import filter_products
 from .payment_fees import CENT, payment_options
 from core.formatting import decimal_from_display
@@ -84,6 +85,26 @@ def product_payment_prices(request, pk):
     return render(request, 'services/partials/product_payment_prices.html', context)
 
 @login_required
+@user_passes_test(is_manager)
+def product_quick_price(request, pk):
+    """Modal de preço do componente (HTMX). Erros voltam com status 200: o HTMX
+    não troca conteúdo em respostas 4xx."""
+    product = get_object_or_404(Product, pk=pk)
+    form = ProductQuickPriceForm(request.POST or None, instance=product)
+    if request.method == 'POST' and form.is_valid():
+        with transaction.atomic():
+            # Só os preços: salvar o produto inteiro regravaria um estoque já lido.
+            product.save(update_fields=[*form.changed_data, 'updated_at'])
+            refresh_composite_costs([product.pk])
+        response = HttpResponse(status=204)
+        response['HX-Trigger'] = 'componentPriceSaved'
+        return response
+    return render(request, 'services/partials/product_quick_price_form.html', {
+        'product': product, 'form': form,
+        'composite_count': len(composites_using([product.pk]) - {product.pk}),
+    })
+
+@login_required
 def search_materia_prima(request):
     q = request.GET.get('q', '')
     products = Product.objects.filter(
@@ -129,6 +150,26 @@ class ProductListView(LoginRequiredMixin, ListView):
         context['registration_sources'] = Product.RegistrationSource.choices
         return context
 
+def save_product_form(form, context):
+    """Salva produto, ficha técnica/variações e custos dependentes, ou nada.
+
+    Devolve None se a ficha técnica ou as variações forem inválidas.
+    """
+    formset = {
+        Product.Format.COM_COMPOSICAO: context['composition_formset'],
+        Product.Format.COM_VARIACOES: context['variant_formset'],
+    }.get(form.instance.format)
+    if formset is not None and not formset.is_valid():
+        return None
+    with transaction.atomic():
+        product = form.save()
+        if formset is not None:
+            formset.instance = product
+            formset.save()
+        refresh_composite_costs([product.pk])
+    return product
+
+
 class ProductCreateView(LoginRequiredMixin, ManagerRequiredMixin, CreateView):
     model = Product
     form_class = ProductForm
@@ -147,26 +188,12 @@ class ProductCreateView(LoginRequiredMixin, ManagerRequiredMixin, CreateView):
         return context
 
     def form_valid(self, form):
-        context = self.get_context_data()
-        composition_formset = context['composition_formset']
-        variant_formset = context['variant_formset']
-
-        with transaction.atomic():
-            form.instance.registration_source = Product.RegistrationSource.MANUAL
-            form.instance.created_by = self.request.user
-            self.object = form.save()
-            if form.instance.format == 'COM_COMPOSICAO':
-                if composition_formset.is_valid():
-                    composition_formset.instance = self.object
-                    composition_formset.save()
-                else:
-                    return self.form_invalid(form)
-            elif form.instance.format == 'COM_VARIACOES':
-                if variant_formset.is_valid():
-                    variant_formset.instance = self.object
-                    variant_formset.save()
-                else:
-                    return self.form_invalid(form)
+        form.instance.registration_source = Product.RegistrationSource.MANUAL
+        form.instance.created_by = self.request.user
+        product = save_product_form(form, self.get_context_data())
+        if product is None:
+            return self.form_invalid(form)
+        self.object = product
 
         messages.success(self.request, "Produto cadastrado com sucesso.")
         return redirect(self.success_url)
@@ -189,24 +216,10 @@ class ProductUpdateView(LoginRequiredMixin, ManagerRequiredMixin, UpdateView):
         return context
 
     def form_valid(self, form):
-        context = self.get_context_data()
-        composition_formset = context['composition_formset']
-        variant_formset = context['variant_formset']
-
-        with transaction.atomic():
-            self.object = form.save()
-            if form.instance.format == 'COM_COMPOSICAO':
-                if composition_formset.is_valid():
-                    composition_formset.instance = self.object
-                    composition_formset.save()
-                else:
-                    return self.form_invalid(form)
-            elif form.instance.format == 'COM_VARIACOES':
-                if variant_formset.is_valid():
-                    variant_formset.instance = self.object
-                    variant_formset.save()
-                else:
-                    return self.form_invalid(form)
+        product = save_product_form(form, self.get_context_data())
+        if product is None:
+            return self.form_invalid(form)
+        self.object = product
 
         messages.success(self.request, "Produto atualizado com sucesso.")
         return redirect(self.success_url)
@@ -464,7 +477,9 @@ def _build_bling_preview(rows, decisions=None):
             result.update({
                 'action': 'ATUALIZAR',
                 'base_action': 'CONFLITO' if automatic_problems else 'ATUALIZAR',
-                'details': f'Correspondência por {match_reason}: {product.name}.',
+                'details': f'Correspondência por {match_reason}: {product.name}.' + (
+                    ' O custo da planilha será ignorado: vem da composição.'
+                    if product.format == Product.Format.COM_COMPOSICAO else ''),
                 'product_id': product.pk,
                 'local_code': product.code,
                 'stock_delta': str(delta),
@@ -566,6 +581,7 @@ def _apply_bling_import(import_history, user):
         return None, preview
 
     created_count = updated_count = movements_count = 0
+    cost_changed_ids = set()
     suppliers_created = categories_created = 0
 
     for row in preview['rows']:
@@ -587,8 +603,12 @@ def _apply_bling_import(import_history, user):
         product = Product.objects.filter(pk=row.get('product_id')).first() if row.get('product_id') else None
         created = product is None
         if created:
-            product = Product(code=row['local_code'], current_stock=Decimal('0'))
+            product = Product(code=row['local_code'], format=row['format'], current_stock=Decimal('0'))
 
+        # A planilha não traz ficha técnica nem variações: o formato local é mantido,
+        # e o custo de um composto continua vindo dos componentes.
+        is_composite = product.format == Product.Format.COM_COMPOSICAO
+        cost = product.preco_custo if is_composite else Decimal(row['preco_custo'])
         old_stock = product.current_stock
         previous_last_import_id = product.last_import_id
         field_values = {
@@ -602,7 +622,7 @@ def _apply_bling_import(import_history, user):
             'unit_type': ('Unidade', row['unit_type']),
             'type': ('Tipo', row['type']),
             'default_unit_price': ('Preço de venda', Decimal(row['default_unit_price'])),
-            'preco_custo': ('Preço de custo', Decimal(row['preco_custo'])),
+            'preco_custo': ('Preço de custo', cost),
             'min_stock': ('Estoque mínimo', Decimal(row['min_stock'])),
             'max_stock': ('Estoque máximo', Decimal(row['max_stock'])),
             'weight': ('Peso bruto', Decimal(row['weight'])),
@@ -630,9 +650,8 @@ def _apply_bling_import(import_history, user):
         product.barcode = row.get('barcode') or None
         product.unit_type = row['unit_type']
         product.type = row['type']
-        product.format = Product.Format.SIMPLES
         product.default_unit_price = Decimal(row['default_unit_price'])
-        product.preco_custo = Decimal(row['preco_custo'])
+        product.preco_custo = cost
         product.min_stock = Decimal(row['min_stock'])
         product.max_stock = Decimal(row['max_stock'])
         product.weight = Decimal(row['weight'])
@@ -651,6 +670,8 @@ def _apply_bling_import(import_history, user):
             product.source_import = import_history
         product.last_import = import_history
         product.save()
+        if any(item['campo'] == 'preco_custo' for item in changes):
+            cost_changed_ids.add(product.pk)
 
         desired_stock = Decimal(row['stock'])
         delta = desired_stock - old_stock
@@ -692,6 +713,7 @@ def _apply_bling_import(import_history, user):
         created_count += int(created)
         updated_count += int(not created)
 
+    refresh_composite_costs(cost_changed_ids)
     import_history.created_count = created_count
     import_history.updated_count = updated_count
     import_history.movements_count = movements_count

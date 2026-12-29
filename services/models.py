@@ -1100,6 +1100,7 @@ class PurchaseInvoice(models.Model):
             raise ValueError("A nota não possui itens para lançar.")
 
         from django.db import transaction
+        from .utils.bom import refresh_composite_costs
         with transaction.atomic():
             for item in self.items.select_related('product'):
                 item.product.increase_stock(
@@ -1110,6 +1111,7 @@ class PurchaseInvoice(models.Model):
                 )
                 item.product.preco_custo = item.unit_cost
                 item.product.save(update_fields=['preco_custo'])
+            refresh_composite_costs({item.product_id for item in self.items.all()})
 
             if self.generate_expense and not self.expense_id:
                 total = self.total_value

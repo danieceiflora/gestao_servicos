@@ -130,6 +130,7 @@ urlpatterns = [
     path('produtos/buscar-materia-prima/', views_stock.search_materia_prima, name='search_materia_prima'),
     path('produtos/<int:pk>/precos/', views_stock.get_product_prices, name='product_prices'),
     path('produtos/<int:pk>/precos-por-pagamento/', views_stock.product_payment_prices, name='product_payment_prices'),
+    path('produtos/<int:pk>/preco-rapido/', views_stock.product_quick_price, name='product_quick_price'),
     path('estoque/movimentacao/novo/', views_stock.StockMovementCreateView.as_view(), name='stock_movement_create'),
     path('estoque/notas-entrada/', views_stock.PurchaseInvoiceListView.as_view(), name='purchase_invoice_list'),
     path('estoque/notas-entrada/importar/', views_stock.purchase_invoice_import_preview, name='purchase_invoice_import_preview'),

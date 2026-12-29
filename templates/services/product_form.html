@@ -207,7 +207,7 @@
                                 <div class="flex flex-col md:flex-row gap-4">
                                     <div class="flex-1 space-y-1">
                                         <label class="text-[10px] font-bold text-slate-400 uppercase">Componente</label>
-                                        {{ cform.component }}
+                                        <div class="flex gap-2">{{ cform.component }}{% include 'services/partials/component_price_button.html' %}</div>
                                     </div>
                                     <div class="w-full md:w-32 space-y-1">
                                         <label class="text-[10px] font-bold text-slate-400 uppercase">Quantidade</label>
@@ -252,7 +252,7 @@
                                 <div class="flex flex-col md:flex-row gap-4">
                                     <div class="flex-1 space-y-1">
                                         <label class="text-[10px] font-bold text-slate-400 uppercase">Componente</label>
-                                        {{ composition_formset.empty_form.component }}
+                                        <div class="flex gap-2">{{ composition_formset.empty_form.component }}{% include 'services/partials/component_price_button.html' %}</div>
                                     </div>
                                     <div class="w-full md:w-32 space-y-1">
                                         <label class="text-[10px] font-bold text-slate-400 uppercase">Quantidade</label>
@@ -586,6 +586,8 @@
         </a>
     </div>
 
+    {# Fora do #product-form: Enter no modal não pode salvar o produto #}
+    <dialog id="component-price-dialog" class="ui-modal" aria-labelledby="component-price-title"></dialog>
 </div>
 {% endblock %}
 
@@ -680,6 +682,7 @@
         toggleCompositionTab();
         initializeComponentSelects();
         const formatSelect = document.getElementById('{{ form.format.id_for_label }}');
+        if (location.hash === '#componentes' && formatSelect?.value === 'COM_COMPOSICAO') switchTab('componentes');
         if (formatSelect) formatSelect.addEventListener('change', toggleFormatTabs);
 
         // Cancel confirmation
@@ -706,13 +709,15 @@
     });
 
     // Cache para preços de componentes
-    const componentPriceCache = {};
+    let componentPriceCache = {};
 
     async function calculateCompositionTotals() {
         const container = document.getElementById('composition-formset-container');
         if (!container) return;
 
         const rows = container.querySelectorAll('.composition-form-row');
+        rows.forEach(row => row.querySelector('[data-edit-component]')
+            .classList.toggle('hidden', !row.querySelector('select.component-select').value));
         let totalCusto = 0;
         let totalVenda = 0;
 
@@ -822,6 +827,28 @@
     function initializeComponentSelects() {
         calculateCompositionTotals();
     }
+
+    // Modal de preço do componente: o HTMX carrega e envia o formulário.
+    const componentPriceDialog = document.getElementById('component-price-dialog');
+    document.addEventListener('click', function(e) {
+        const btn = e.target.closest('[data-edit-component]');
+        const componentId = btn?.closest('.composition-form-row').querySelector('select.component-select').value;
+        if (componentId) htmx.ajax('GET', `/produtos/${componentId}/preco-rapido/`, '#component-price-dialog');
+    });
+    componentPriceDialog.addEventListener('htmx:afterSwap', () => {
+        if (!componentPriceDialog.open) componentPriceDialog.showModal();
+        componentPriceDialog.querySelector('input.ui-input:not([disabled])')?.focus();
+    });
+    document.body.addEventListener('componentPriceSaved', () => {
+        componentPriceDialog.close();
+        // Um componente composto também pode ter mudado: descarta todos os preços guardados.
+        componentPriceCache = {};
+        calculateCompositionTotals();
+        window.showToast?.('Preço atualizado.', 'success');
+    });
+    ['htmx:responseError', 'htmx:sendError'].forEach(name => document.body.addEventListener(name, e => {
+        if (e.detail.target === componentPriceDialog) window.showToast?.('Não foi possível concluir. Tente novamente.', 'error');
+    }));
 
     document.addEventListener('click', function(e) {
         const btn = e.target.closest('.composition-delete-btn');

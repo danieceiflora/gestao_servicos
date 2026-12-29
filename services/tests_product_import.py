@@ -8,7 +8,7 @@ from django.urls import reverse
 from openpyxl import Workbook
 from xlrd.compdoc import CompDocError
 
-from .models import ImportHistory, ImportItem, Product, ProductCategory, StockMovement, Supplier, User
+from .models import ImportHistory, ProductComposition, ImportItem, Product, ProductCategory, StockMovement, Supplier, User
 from .forms import ProductImportForm
 from .utils_product_import import decimal_from_brazilian, parse_bling_rows, read_spreadsheet
 
@@ -406,6 +406,43 @@ class BlingImportFlowTests(TestCase):
         response = self.client.get(f'{self.url}?preview={history.pk}')
 
         self.assertRedirects(response, reverse('product_import_review', args=[history.pk]))
+
+    def test_update_keeps_composite_format_and_calculated_cost(self):
+        self.confirm(self.upload_preview([sample_row()]))
+        kit = Product.objects.get(name='Produto Bling')
+        self.assertEqual((kit.format, kit.preco_custo), (Product.Format.SIMPLES, Decimal('7.50')))
+        component = Product.objects.create(name='Chapa', preco_custo='4')
+        ProductComposition.objects.create(parent=kit, component=component, quantity=3)
+        Product.objects.filter(pk=kit.pk).update(format=Product.Format.COM_COMPOSICAO, preco_custo='12')
+
+        history = self.upload_preview([sample_row(**{'Preço': '30,00', 'Preço de custo': '9,00'})], nonce=b'2')
+        self.assertContains(self.client.get(reverse('product_import_review', args=[history.pk])),
+                            'O custo da planilha será ignorado')
+        self.confirm(history)
+        kit.refresh_from_db()
+        self.assertEqual((kit.format, kit.preco_custo, kit.default_unit_price),
+                         (Product.Format.COM_COMPOSICAO, 12, 30))
+        changed = {change['campo'] for change in ImportItem.objects.get(import_history=history).changes}
+        self.assertEqual(changed, {'default_unit_price'})
+
+    def test_update_keeps_variations_and_still_updates_cost(self):
+        self.confirm(self.upload_preview([sample_row()]))
+        Product.objects.update(format=Product.Format.COM_VARIACOES)
+        history = self.upload_preview([sample_row(**{'Preço de custo': '9,00'})], nonce=b'2')
+        self.assertNotContains(self.client.get(reverse('product_import_review', args=[history.pk])),
+                               'O custo da planilha será ignorado')
+        self.confirm(history)
+        product = Product.objects.get()
+        self.assertEqual((product.format, product.preco_custo), (Product.Format.COM_VARIACOES, 9))
+
+    def test_new_cost_reaches_composites_that_use_the_product(self):
+        self.confirm(self.upload_preview([sample_row()]))
+        component = Product.objects.get(name='Produto Bling')
+        kit = Product.objects.create(name='Kit', format=Product.Format.COM_COMPOSICAO, preco_custo='15')
+        ProductComposition.objects.create(parent=kit, component=component, quantity=2)
+        self.confirm(self.upload_preview([sample_row(**{'Preço de custo': '9,00'})], nonce=b'2'))
+        kit.refresh_from_db()
+        self.assertEqual(kit.preco_custo, 18)
 
     def test_second_file_updates_by_bling_id_and_adjusts_only_delta(self):
         history = self.upload_preview([sample_row(**{'Estoque': '10,0000'})], 'bling-1.xlsx')

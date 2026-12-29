@@ -12,6 +12,7 @@ from .models import (
     RecurrenceRule, FinanceSettings, Billing, Installment,
     PurchaseInvoice, PurchaseInvoiceItem, CashRegister, CashSession, CashMovement, CashClosingCount,
 )
+from .utils.bom import refresh_composite_costs
 
 admin.site.register(CashRegister)
 admin.site.register(CashSession)
@@ -92,6 +93,10 @@ class ProductAdmin(admin.ModelAdmin):
     list_display = ['name', 'code', 'supplier', 'unit_type', 'default_unit_price', 'is_active']
     list_filter = ['is_active', 'unit_type', 'supplier']
     search_fields = ['name', 'code']
+
+    def save_model(self, request, obj, form, change):
+        super().save_model(request, obj, form, change)
+        refresh_composite_costs([obj.pk])
 
 class PurchaseInvoiceItemInline(admin.TabularInline):
     model = PurchaseInvoiceItem

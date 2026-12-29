@@ -133,6 +133,7 @@ def product_bulk_preview(request):
         if not changes and not errors and notes:
             raise bulk.BulkEditError('Nenhuma alteração a fazer. ' + ' '.join(notes))
         batch = bulk.create_preview(request.user, changes, errors, description)
+        notes = notes + bulk.composite_notes(changes)
     except bulk.BulkEditError as exc:
         return _error_response(exc)
     return JsonResponse({'html': render_to_string('services/product_bulk/_preview.html', {

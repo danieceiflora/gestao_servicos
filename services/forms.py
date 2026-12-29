@@ -908,6 +908,35 @@ class ProductForm(forms.ModelForm):
         }
 
 
+class ProductQuickPriceForm(forms.ModelForm):
+    """Só os preços, para o modal de componentes. Custo de composto é calculado."""
+
+    class Meta:
+        model = Product
+        fields = ['preco_custo', 'default_unit_price']
+        labels = {'preco_custo': 'Preço de custo (R$)', 'default_unit_price': 'Preço de venda (R$)'}
+        widgets = {
+            name: forms.NumberInput(attrs={'class': 'ui-input', 'step': '0.01', 'min': '0'})
+            for name in ('preco_custo', 'default_unit_price')
+        }
+
+    def __init__(self, *args, **kwargs):
+        super().__init__(*args, **kwargs)
+        self.fields['preco_custo'].disabled = self.instance.format == Product.Format.COM_COMPOSICAO
+
+    def _clean_price(self, name):
+        value = self.cleaned_data[name]
+        if value < 0:
+            raise forms.ValidationError('O valor não pode ser negativo.')
+        return value
+
+    def clean_preco_custo(self):
+        return self._clean_price('preco_custo')
+
+    def clean_default_unit_price(self):
+        return self._clean_price('default_unit_price')
+
+
 class ProductCompositionForm(forms.ModelForm):
     class Meta:
         model = ProductComposition

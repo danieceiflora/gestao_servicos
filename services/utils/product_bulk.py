@@ -25,6 +25,7 @@ from django.utils import timezone
 from ..models import (
     Product, ProductBulkEdit, ProductBulkEditItem, ProductCategory, Supplier,
 )
+from .bom import composites_using, refresh_composite_costs
 
 BATCH_SIZE = 200
 PREVIEW_TTL = timedelta(days=1)
@@ -465,6 +466,14 @@ def changes_from_action(queryset, action):
     return changes, errors, notes
 
 
+def composite_notes(changes):
+    """Avisa, na prévia, que o custo de outros produtos também vai mudar."""
+    count = len(composites_using({p.pk for p, field, _old, _new in changes if field.name == 'preco_custo'}))
+    if not count:
+        return []
+    return [f'O custo de {count} produto(s) com composição que usam estes itens será recalculado.']
+
+
 def describe_action(action):
     field, op = FIELDS[action['field']], action['op']
     text = f'{field.label}: {OPS[op].lower()}'
@@ -564,6 +573,7 @@ def _write(assignments):
         groups[tuple(sorted(names))].append(products[pk])
     for names, group in groups.items():
         Product.objects.bulk_update(group, [*names, 'updated_at'], batch_size=BATCH_SIZE)
+    refresh_composite_costs({pk for pk, names in by_product.items() if 'preco_custo' in names})
 
 
 def _fk_exists(field, value, choices):
