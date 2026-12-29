@@ -1,7 +1,10 @@
 <form class="flex flex-wrap items-end gap-3" onsubmit="return false"
       hx-get="{% url 'product_payment_prices' product.pk %}" hx-trigger="input delay:300ms"
       hx-target="#payment-prices-result" hx-select="#payment-prices-result" hx-swap="outerHTML" hx-sync="this:replace">
-    <p class="w-full font-bold text-slate-900">{{ product.name }}</p>
+    <div class="flex w-full items-center justify-between gap-3">
+        <p class="min-w-0 font-bold text-slate-900">{{ product.name }}</p>
+        {% if user.is_manager %}<a href="{% url 'product_edit' product.pk %}" class="shrink-0 text-xs font-bold text-blue-600 hover:text-blue-700">Editar produto</a>{% endif %}
+    </div>
     {% if variants %}
     <label class="flex-1 text-xs font-bold">Variação
         <select name="variant" class="mt-1 w-full rounded-lg border p-2">

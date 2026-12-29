@@ -150,7 +150,10 @@
                         {% for cell in row.cells %}
                         <td class="hidden px-1 py-1 md:table-cell">
                             {% if cell.locked %}
-                            <span class="block px-2 text-right tabular-nums text-slate-500" title="Calculado pela composição">{{ cell.display }}</span>
+                            <a href="{% url 'product_edit' row.product.pk %}" target="_blank" title="O custo é a soma dos componentes. Clique para abrir o cadastro do produto." aria-label="{{ cell.field.label }} de {{ row.product.name }}: {{ cell.display }}, calculado pela composição. Abrir cadastro" class="block px-2 text-right tabular-nums text-slate-500 hover:underline">
+                                {{ cell.display }}
+                                <span class="flex items-center justify-end gap-1 whitespace-nowrap text-xs"><i data-lucide="lock" class="h-3 w-3"></i>Pela composição</span>
+                            </a>
                             {% elif cell.field.is_select %}
                             <select data-cell="{{ cell.field.name }}" data-old="{{ cell.value }}" data-initial="{{ cell.initial }}" autocomplete="off" aria-label="{{ cell.field.label }} de {{ row.product.name }}" class="bulk-cell min-w-32 max-w-56"><option value="{{ cell.value }}" selected>{{ cell.display|default:"—" }}</option></select>
                             {% else %}

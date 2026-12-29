@@ -205,6 +205,16 @@ class BulkEditTests(TestCase):
         self.apply(self.action('preco_custo', 'set', '9'))
         self.assertEqual((self.a.preco_custo, self.b.preco_custo), (Decimal('5'), Decimal('9')))
 
+    def test_composite_shows_why_cost_is_locked_and_keeps_price_editable(self):
+        Product.objects.filter(pk=self.a.pk).update(format=Product.Format.COM_COMPOSICAO)
+        self.a.refresh_from_db()
+        response = self.client.get(reverse('product_bulk_edit'))
+        self.assertContains(response, 'Pela composição', count=1)
+        self.assertContains(response, 'data-cell="preco_custo"', count=1)
+        self.assertContains(response, 'data-cell="default_unit_price"', count=2)
+        self.apply(self.grid((self.a, 'default_unit_price', '15')))
+        self.assertEqual(self.a.default_unit_price, Decimal('15'))
+
     # --- conflitos ---
 
     def test_stale_grid_is_refused(self):

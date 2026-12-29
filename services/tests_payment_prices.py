@@ -3,7 +3,7 @@ from decimal import Decimal as D
 from django.test import TestCase
 from django.urls import reverse
 
-from services.models import Product, ProductVariant
+from services.models import Product, ProductVariant, User
 from services.tests_customer_fee import ManagerCase, card, cash
 from services.tests_pos_payments import PaymentFixtures
 
@@ -60,6 +60,13 @@ class ProductPaymentPricesTests(ManagerCase):
     def test_requires_login(self):
         self.client.logout()
         self.assertEqual(self.client.get(self.url).status_code, 302)
+
+    def test_edit_link_is_only_for_managers(self):
+        self.assertContains(self.client.get(self.url), 'Editar produto')
+        self.client.force_login(User.objects.create_user('colab', password='x', role=User.Roles.COLLABORATOR))
+        response = self.client.get(self.url)
+        self.assertContains(response, 'R$ 106,00')
+        self.assertNotContains(response, 'Editar produto')
 
     def test_product_list_opens_panel_from_table_and_card(self):
         response = self.client.get(reverse('product_list'))
