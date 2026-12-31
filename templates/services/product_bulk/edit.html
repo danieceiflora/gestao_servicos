@@ -161,7 +161,7 @@
                             {% endif %}
                         </td>
                         {% endfor %}
-                        <td class="hidden whitespace-nowrap px-4 py-2 text-right tabular-nums text-slate-500 md:table-cell">{{ row.stock }}</td>
+                        <td class="hidden whitespace-nowrap px-4 py-2 text-right tabular-nums text-slate-500 md:table-cell">{{ row.stock }}{% if row.product.stock_limited_by %}<span class="block text-xs" title="Limitado por {{ row.product.stock_limited_by }}">Registrado: {{ row.registered_stock }}</span>{% endif %}</td>
                     </tr>
                     {% empty %}
                     <tr><td colspan="30" class="px-5 py-12 text-center text-slate-600">Nenhum produto com esses filtros.</td></tr>

@@ -311,21 +311,23 @@
                             <div id="search-results" class="absolute z-50 w-full mt-2 bg-white border border-slate-200 shadow-2xl rounded-xl hidden max-h-[400px] overflow-y-auto custom-scrollbar p-1">
                                 {% for product in products %}
                                 <div class="product-item p-3 hover:bg-slate-50 cursor-pointer flex justify-between items-center rounded-lg transition-colors border-b border-slate-50 last:border-0"
-                                     data-id="{{ product.id }}"
+                                     data-id="{{ product.id|stringformat:'d' }}"
                                      data-name="{{ product.name }}"
                                      data-price="{{ product.default_unit_price|stringformat:'.2f' }}"
-                                     data-stock="{{ product.current_stock }}"
+                                     data-stock="{{ product.available_stock|stringformat:'f' }}"
+                                     data-limited-by="{{ product.stock_limited_by }}"
+                                     data-tracks-stock="{% if product.type != 'SERVICO' and product.format != 'COM_VARIACOES' %}1{% endif %}"
                                      data-min-stock="{{ product.min_stock }}"
                                      data-cost="{{ product.preco_custo|stringformat:'.2f' }}"
                                      onclick="addToCart(this)">
                                     <div>
                                         <div class="text-[12px] font-bold text-slate-800">{{ product.name }}</div>
                                         <div class="flex items-center gap-2 mt-0.5">
-                                            <span class="text-[10px] text-slate-500 font-medium">Estoque: {{ product.current_stock|floatformat:0 }}</span>
+                                            <span class="text-[10px] text-slate-500 font-medium">Estoque: {{ product.available_stock|floatformat:0 }}</span>
                                             {# Badge de disponibilidade de estoque #}
-                                            {% if product.current_stock <= 0 %}
+                                            {% if product.available_stock <= 0 %}
                                             <span class="text-[9px] font-bold bg-red-100 text-red-700 px-1.5 py-0.5 rounded">SEM ESTOQUE</span>
-                                            {% elif product.min_stock > 0 and product.current_stock <= product.min_stock %}
+                                            {% elif product.min_stock > 0 and product.available_stock <= product.min_stock %}
                                             <span class="text-[9px] font-bold bg-orange-100 text-orange-700 px-1.5 py-0.5 rounded">ESTOQUE BAIXO</span>
                                             {% endif %}
                                         </div>
@@ -377,6 +379,7 @@
                         ---
                     {% endif %}
                 </div>
+                <p class="stock-warning hidden mt-1 text-xs font-semibold text-amber-700" role="status"></p>
                 <div class="hidden">{{ item_form.id }}{{ item_form.product }}</div>
                 {% if item_form.product.errors %}
                 <p class="text-[9px] text-red-500 font-bold mt-0.5">{{ item_form.product.errors.0 }}</p>
@@ -728,6 +731,7 @@
         <td class="px-6 py-3 text-[11px] font-medium text-slate-400 text-center">#</td>
         <td class="px-2 py-3">
             <div class="text-[13px] font-bold text-slate-700 truncate product-display-name">Nome do Produto</div>
+            <p class="stock-warning hidden mt-1 text-xs font-semibold text-amber-700" role="status"></p>
             <div class="hidden">{{ formset.empty_form.id }}{{ formset.empty_form.product }}</div>
         </td>
         <td class="px-2 py-3"><div class="table-input-border">{{ formset.empty_form.quantity }}</div></td>
@@ -1002,6 +1006,27 @@
     }
     window.onCustomerFeeChange = fee => { customerFeeTotal = fee; showGrandTotal(); updateCommission(); };
 
+    const SKIP_STOCK_WARNING = {{ skip_stock_warning|yesno:'true,false' }};
+    const stockByProduct = new Map([...document.querySelectorAll('.product-item[data-tracks-stock="1"]')].map(el => [el.dataset.id, el.dataset]));
+    // Só avisa: a venda continua permitida. Linhas repetidas do mesmo produto são somadas.
+    function updateStockWarnings(rows) {
+        if (SKIP_STOCK_WARNING) return;
+        const productId = row => row.querySelector('select[name$="-product"]').value;
+        const wanted = {};
+        rows.forEach(row => {
+            wanted[productId(row)] = (wanted[productId(row)] || 0) + (parseFloat(row.querySelector('input[name$="-quantity"]').value) || 0);
+        });
+        rows.forEach(row => {
+            const stock = stockByProduct.get(productId(row));
+            const warning = row.querySelector('.stock-warning');
+            const exceeds = !!stock && wanted[productId(row)] > parseFloat(stock.stock);
+            warning.classList.toggle('hidden', !exceeds);
+            warning.textContent = exceeds
+                ? `Acima do disponível (${parseFloat(stock.stock).toLocaleString('pt-BR')})${stock.limitedBy ? `, limitado por ${stock.limitedBy}` : ''}`
+                : '';
+        });
+    }
+
     function updateTotals() {
         let subtotal = 0;
         const rows = Array.from(formsetContainer.querySelectorAll('.item-row:not(.hidden)'));
@@ -1050,6 +1075,7 @@
         showGrandTotal();
 
         noItemsMsg.classList.toggle('hidden', rows.length > 0);
+        updateStockWarnings(rows);
         updateCommission();
         if (window.billingPanel) window.billingPanel.recalcSum();
     }

@@ -34,6 +34,7 @@ from reportlab.lib.styles import getSampleStyleSheet
 from openpyxl import Workbook
 from openpyxl.styles import Font, Alignment, PatternFill, Border, Side
 from .models import Billing, Installment
+from .utils.bom import attach_available_stock
 
 def is_manager(user):
     return user.is_superuser or user.role in [User.Roles.ADMIN, User.Roles.MANAGER]
@@ -861,7 +862,7 @@ def sale_create(request):
         'form': form,
         'formset': formset,
         'title': 'Nova Venda (PDV)',
-        'products': Product.objects.filter(is_active=True),
+        'products': attach_available_stock(Product.objects.filter(is_active=True)),
         'clients': Client.objects.all().order_by('name'),
         'repeated_item_behavior': sale_settings.repeated_item_behavior,
         'selected_charge_config_id': selected_charge_config_id,
@@ -983,12 +984,14 @@ def sale_detail(request, number):
         'form': form,
         'formset': formset,
         'can_edit': can_edit,
+        # Com o estoque já baixado, o saldo não inclui mais os itens desta venda.
+        'skip_stock_warning': not can_edit or sale.stock_reduced,
         'is_detail': True,
         'sale_has_receipts': has_receipts(sale),
         'refunds': sale.refunds.prefetch_related('payments').order_by('-created_at'),
         'fiscal_pending': sale.status == Sale.Status.CANCELADO and sale.fiscal_documents.filter(status='AUTORIZADO').exists(),
         'title': f'Venda #{sale.number}',
-        'products': Product.objects.filter(is_active=True),
+        'products': attach_available_stock(Product.objects.filter(is_active=True)),
         'clients': Client.objects.all().order_by('name'),
         'repeated_item_behavior': sale_settings.repeated_item_behavior,
         'selected_charge_config_id': (

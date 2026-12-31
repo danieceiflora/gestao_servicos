@@ -68,10 +68,11 @@
     <!-- Stats -->
     <div class="grid grid-cols-2 lg:grid-cols-4 gap-4">
         <div class="bg-white p-5 rounded-2xl shadow-sm border border-slate-200">
-            <p class="text-[10px] font-bold text-slate-400 uppercase tracking-wider">Saldo Atual</p>
-            <p class="text-2xl font-black {% if product.current_stock <= 0 %}text-red-600{% elif product.min_stock > 0 and product.current_stock <= product.min_stock %}text-amber-500{% else %}text-emerald-600{% endif %} mt-1">
-                {{ product.current_stock }} <span class="text-sm font-medium text-slate-400">{{ product.get_unit_type_display }}</span>
+            <p class="text-[10px] font-bold text-slate-400 uppercase tracking-wider">{% if product.stock_limited_by %}Disponível{% else %}Saldo Atual{% endif %}</p>
+            <p class="text-2xl font-black {% if product.available_stock <= 0 %}text-red-600{% elif product.min_stock > 0 and product.available_stock <= product.min_stock %}text-amber-500{% else %}text-emerald-600{% endif %} mt-1">
+                {{ product.available_stock }} <span class="text-sm font-medium text-slate-400">{{ product.get_unit_type_display }}</span>
             </p>
+            {% include 'services/partials/stock_limit_note.html' %}
         </div>
         <div class="bg-white p-5 rounded-2xl shadow-sm border border-slate-200">
             <p class="text-[10px] font-bold text-slate-400 uppercase tracking-wider">Código</p>

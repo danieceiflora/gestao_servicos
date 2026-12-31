@@ -804,6 +804,10 @@ class ProductComposition(models.Model):
     parent = models.ForeignKey(Product, on_delete=models.CASCADE, related_name='compositions', verbose_name="Produto Pai")
     component = models.ForeignKey(Product, on_delete=models.CASCADE, related_name='used_in_compositions', verbose_name="Componente")
     quantity = models.DecimalField(max_digits=10, decimal_places=2, verbose_name="Quantidade")
+    limits_stock = models.BooleanField(
+        default=False, verbose_name="Limita o estoque",
+        help_text="O produto acabado não mostra mais unidades do que este componente permite fabricar.",
+    )
 
     class Meta:
         verbose_name = "Composição de Produto"

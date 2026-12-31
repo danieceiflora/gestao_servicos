@@ -20,6 +20,7 @@ from .models import (
     Installment, PaymentMethod, Product, ProductVariant, Sale, SaleItem,
     SalePayment, SaleSettings, StockMovement,
 )
+from .utils.bom import attach_available_stock
 from .payment_channels import pos_methods
 
 
@@ -63,12 +64,22 @@ def pos_settings(request):
     return render(request, 'services/pos/settings.html', {'form': form})
 
 
+def _stock_payload(product, variant=None):
+    """Saldo mostrado no PDV. Exige `attach_available_stock` no produto."""
+    return {
+        'stock': str(variant.current_stock if variant else product.available_stock),
+        'limited_by': '' if variant else product.stock_limited_by,
+        'tracks_stock': product.type != Product.Type.SERVICO,
+    }
+
+
 @login_required
 def pos_home(request):
     if not _can_operate(request.user):
         return HttpResponseForbidden('Você não tem permissão para acessar o Frente de Caixa.')
     session = _open_session(request.user)
     drafts = Sale.objects.filter(origin=Sale.Origin.POS, status=Sale.Status.RASCUNHO, cash_session=session).prefetch_related('items__product', 'items__variant') if session else []
+    attach_available_stock([i.product for sale in drafts for i in sale.items.all()])
     draft_payloads = [{
         'id': sale.pk, 'number': sale.number, 'client_id': str(sale.client_id or ''),
         'client_name': sale.client.display_name if sale.client else '',
@@ -76,6 +87,7 @@ def pos_home(request):
         'discount': str(sale.discount), 'surcharge': str(sale.surcharge),
         'items': [{'product_id': i.product_id, 'variant_id': i.variant_id, 'name': str(i.variant or i.product),
                    'quantity': str(i.quantity), 'discount': str(i.discount),
+                   **_stock_payload(i.product, i.variant),
                    # Preço atual: _save_cart recria os itens com ele ao salvar/finalizar.
                    'price': str(i.product.default_unit_price + (i.variant.additional_price if i.variant else Decimal('0')))} for i in sale.items.all()],
     } for sale in drafts]
@@ -122,11 +134,11 @@ def pos_product_search(request):
         products = products.filter(Q(name__icontains=q) | Q(code__icontains=q) | Q(barcode__icontains=q) |
                                    Q(variants__code__icontains=q) | Q(variants__barcode__icontains=q)).distinct()
     data = []
-    for product in products.order_by('name')[:30]:
-        variants = [{'id': v.pk, 'name': v.name, 'price': str(product.default_unit_price + v.additional_price), 'stock': str(v.current_stock), 'barcode': v.barcode or v.code or ''}
+    for product in attach_available_stock(products.order_by('name')[:30]):
+        variants = [{'id': v.pk, 'name': v.name, 'price': str(product.default_unit_price + v.additional_price), **_stock_payload(product, v), 'barcode': v.barcode or v.code or ''}
                     for v in product.variants.filter(is_active=True)]
         data.append({'id': product.pk, 'name': product.name, 'code': product.barcode or product.code or '',
-                     'price': str(product.default_unit_price), 'stock': str(product.current_stock), 'variants': variants})
+                     'price': str(product.default_unit_price), **_stock_payload(product), 'variants': variants})
     return JsonResponse({'products': data})
 
 

@@ -25,7 +25,7 @@ from django.utils import timezone
 from ..models import (
     Product, ProductBulkEdit, ProductBulkEditItem, ProductCategory, Supplier,
 )
-from .bom import composites_using, refresh_composite_costs
+from .bom import composites_using, refresh_composite_costs, stock_limited_products
 
 BATCH_SIZE = 200
 PREVIEW_TTL = timedelta(days=1)
@@ -135,6 +135,25 @@ def _filter_decimal(value):
         return None
 
 
+def filter_stock_status(qs, status):
+    """Situação pelo saldo disponível, não pelo registrado.
+
+    Os poucos produtos segurados por um componente são classificados em Python;
+    os demais, no banco.
+    """
+    limited = stock_limited_products()
+    if status == 'low':
+        registered = Q(current_stock__gt=0, current_stock__lte=F('min_stock'))
+        matches = [p.pk for p in limited if 0 < p.available_stock <= p.min_stock]
+    elif status == 'zero':
+        registered = Q(current_stock__lte=0)
+        matches = [p.pk for p in limited if p.available_stock <= 0]
+    else:
+        registered = Q(current_stock__gt=F('min_stock'))
+        matches = [p.pk for p in limited if p.available_stock > p.min_stock]
+    return qs.filter((registered & ~Q(pk__in=[p.pk for p in limited])) | Q(pk__in=matches))
+
+
 def filter_products(params, queryset=None):
     """Filtros compartilhados por /produtos/ e pela edição em massa."""
     qs = Product.objects.all() if queryset is None else queryset
@@ -155,12 +174,8 @@ def filter_products(params, queryset=None):
         qs = qs.filter(type=params.get('type'))
 
     status = params.get('status')
-    if status == 'low':
-        qs = qs.filter(current_stock__gt=0, current_stock__lte=F('min_stock'))
-    elif status == 'zero':
-        qs = qs.filter(current_stock__lte=0)
-    elif status == 'ok':
-        qs = qs.filter(current_stock__gt=F('min_stock'))
+    if status in ('low', 'zero', 'ok'):
+        qs = filter_stock_status(qs, status)
 
     if params.get('active') in ('1', '0'):
         qs = qs.filter(is_active=params.get('active') == '1')

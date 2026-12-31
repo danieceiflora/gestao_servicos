@@ -940,7 +940,7 @@ class ProductQuickPriceForm(forms.ModelForm):
 class ProductCompositionForm(forms.ModelForm):
     class Meta:
         model = ProductComposition
-        fields = ['component', 'quantity']
+        fields = ['component', 'quantity', 'limits_stock']
         widgets = {
             'component': forms.Select(attrs={
                 'class': 'w-full px-4 py-3 rounded-xl border border-slate-200 focus:ring-2 focus:ring-blue-500 focus:border-blue-500 outline-none transition-all component-select',
@@ -951,6 +951,7 @@ class ProductCompositionForm(forms.ModelForm):
                 'step': '0.01',
                 'oninput': 'calculateCompositionTotals()'
             }),
+            'limits_stock': forms.CheckboxInput(attrs={'class': 'h-5 w-5 shrink-0 rounded border-slate-300'}),
         }
 
     def __init__(self, *args, **kwargs):

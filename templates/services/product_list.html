@@ -146,14 +146,15 @@
             <div class="flex items-center justify-between p-3 bg-slate-50 rounded-2xl">
                 <div>
                     <p class="text-[10px] font-bold text-slate-400 uppercase tracking-tighter">Saldo</p>
-                    <p class="text-lg font-black {% if product.current_stock <= 0 %}text-red-600{% elif product.min_stock > 0 and product.current_stock <= product.min_stock %}text-amber-500{% else %}text-emerald-600{% endif %}">
-                        {{ product.current_stock }}
+                    <p class="text-lg font-black {% if product.available_stock <= 0 %}text-red-600{% elif product.min_stock > 0 and product.available_stock <= product.min_stock %}text-amber-500{% else %}text-emerald-600{% endif %}">
+                        {{ product.available_stock }}
                     </p>
-                    {% if product.current_stock <= 0 %}
+                    {% if product.available_stock <= 0 %}
                     <span class="text-[9px] font-black text-red-400 uppercase">Zerado</span>
-                    {% elif product.min_stock > 0 and product.current_stock <= product.min_stock %}
+                    {% elif product.min_stock > 0 and product.available_stock <= product.min_stock %}
                     <span class="text-[9px] font-black text-amber-400 uppercase">Abaixo do mínimo</span>
                     {% endif %}
+                    {% include 'services/partials/stock_limit_note.html' %}
                 </div>
                 <div class="text-right">
                     <p class="text-[10px] font-bold text-slate-400 uppercase tracking-tighter">Custo unit.</p>
@@ -231,14 +232,14 @@
                     </td>
                     <td class="px-6 py-4 text-right">
                         <div class="inline-flex flex-col items-end gap-0.5">
-                            <span class="text-base font-black {% if product.current_stock <= 0 %}text-red-600{% elif product.min_stock > 0 and product.current_stock <= product.min_stock %}text-amber-500{% else %}text-emerald-600{% endif %}">
-                                {{ product.current_stock }}
+                            <span class="text-base font-black {% if product.available_stock <= 0 %}text-red-600{% elif product.min_stock > 0 and product.available_stock <= product.min_stock %}text-amber-500{% else %}text-emerald-600{% endif %}">
+                                {{ product.available_stock }}
                             </span>
-                            {% if product.current_stock <= 0 %}
+                            {% if product.available_stock <= 0 %}
                             <span class="inline-flex items-center gap-1 text-[9px] font-black text-red-400 uppercase bg-red-50 px-1.5 py-0.5 rounded">
                                 <i data-lucide="package-x" class="h-2.5 w-2.5"></i> Zerado
                             </span>
-                            {% elif product.min_stock > 0 and product.current_stock <= product.min_stock %}
+                            {% elif product.min_stock > 0 and product.available_stock <= product.min_stock %}
                             <span class="inline-flex items-center gap-1 text-[9px] font-black text-amber-500 uppercase bg-amber-50 px-1.5 py-0.5 rounded">
                                 <i data-lucide="alert-triangle" class="h-2.5 w-2.5"></i> Abaixo mín.
                             </span>
@@ -246,6 +247,7 @@
                             {% if product.min_stock > 0 %}
                             <span class="text-[9px] text-slate-400">Mín: {{ product.min_stock }}</span>
                             {% endif %}
+                            {% include 'services/partials/stock_limit_note.html' %}
                         </div>
                     </td>
                     <td class="px-6 py-4 text-right">

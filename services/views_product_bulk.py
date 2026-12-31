@@ -11,6 +11,7 @@ from django.views.decorators.http import require_GET, require_POST
 
 from .models import Product, ProductBulkEdit, ProductCategory, Supplier
 from .utils import product_bulk as bulk
+from .utils.bom import attach_available_stock
 from .views_stock import is_manager
 
 PAGE_SIZE = 50
@@ -27,7 +28,7 @@ def manager_view(view):
 
 def _build_rows(products, fields, choices):
     rows = []
-    for product in products:
+    for product in attach_available_stock(products):
         cells = []
         for field in fields:
             value = bulk.canonical(product, field)
@@ -41,7 +42,8 @@ def _build_rows(products, fields, choices):
         rows.append({
             'product': product, 'id': str(product.pk), 'cells': cells,
             'price': bulk.format_decimal(product.default_unit_price),
-            'stock': bulk.format_decimal(product.current_stock, 0),
+            'stock': bulk.format_decimal(product.available_stock, 0),
+            'registered_stock': bulk.format_decimal(product.current_stock, 0),
         })
     return rows
 

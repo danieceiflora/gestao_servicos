@@ -27,8 +27,8 @@ from .utils_nfe_import import (
     _update_product_fiscal,
 )
 from .utils_product_import import parse_bling_rows
-from .utils.bom import composites_using, refresh_composite_costs
-from .utils.product_bulk import filter_products
+from .utils.bom import attach_available_stock, composites_using, refresh_composite_costs
+from .utils.product_bulk import filter_products, filter_stock_status
 from .payment_fees import CENT, payment_options
 from core.formatting import decimal_from_display
 
@@ -42,10 +42,13 @@ def is_manager(user):
 @login_required
 def get_product_prices(request, pk):
     product = get_object_or_404(Product, pk=pk)
+    attach_available_stock([product])
     return JsonResponse({
         'preco_custo': float(product.preco_custo),
         'default_unit_price': float(product.default_unit_price),
         'current_stock': float(product.current_stock),
+        'available_stock': float(product.available_stock),
+        'stock_limited_by': product.stock_limited_by,
         'min_stock': float(product.min_stock),
         'max_stock': float(product.max_stock),
         'unit_type': product.get_unit_type_display(),
@@ -132,6 +135,7 @@ class ProductListView(LoginRequiredMixin, ListView):
 
     def get_context_data(self, **kwargs):
         context = super().get_context_data(**kwargs)
+        attach_available_stock(context['products'])
         qs = Product.objects.all()
         valor_total = qs.aggregate(
             total=Coalesce(Sum(ExpressionWrapper(
@@ -141,8 +145,8 @@ class ProductListView(LoginRequiredMixin, ListView):
         )['total']
         context['kpi_valor_total'] = valor_total
         context['kpi_total_skus'] = qs.count()
-        context['kpi_abaixo_minimo'] = qs.filter(current_stock__gt=0, current_stock__lte=F('min_stock'), min_stock__gt=0).count()
-        context['kpi_zerados'] = qs.filter(current_stock__lte=0).count()
+        context['kpi_abaixo_minimo'] = filter_stock_status(qs, 'low').count()
+        context['kpi_zerados'] = filter_stock_status(qs, 'zero').count()
         context['categories'] = ProductCategory.objects.all().order_by('name')
         context['selected_category'] = self.request.GET.get('category', '')
         context['selected_status'] = self.request.GET.get('status', '')
@@ -213,6 +217,7 @@ class ProductUpdateView(LoginRequiredMixin, ManagerRequiredMixin, UpdateView):
         else:
             context['composition_formset'] = ProductCompositionFormSet(instance=self.object)
             context['variant_formset'] = ProductVariantFormSet(instance=self.object)
+        attach_available_stock([self.object])
         return context
 
     def form_valid(self, form):
@@ -258,6 +263,7 @@ class StockMovementCreateView(LoginRequiredMixin, ManagerRequiredMixin, CreateVi
 def product_stock_history(request, pk):
     from datetime import datetime, date
     product = get_object_or_404(Product, pk=pk)
+    attach_available_stock([product])
     movements = product.movements.all().select_related('user', 'service_order', 'import_history')
     import_items = product.importitem_set.filter(is_error=False).exclude(changes=[]).select_related(
         'import_history', 'import_history__user'

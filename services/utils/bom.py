@@ -9,9 +9,13 @@ Todo percurso da composição deve passar por aqui ou usar a mesma guarda, senã
 um ciclo vira `RecursionError` em cima de uma venda.
 """
 
-from decimal import Decimal, ROUND_HALF_UP
+from collections import namedtuple
+from decimal import Decimal, ROUND_DOWN, ROUND_HALF_UP
 
 MAX_BOM_DEPTH = 5
+
+# `limited_by`: nome do componente que segura o saldo, ou '' quando vale o registrado.
+Availability = namedtuple('Availability', 'quantity limited_by')
 
 
 def iter_components(product, quantity, *, max_depth=MAX_BOM_DEPTH, _visited=None, _depth=0):
@@ -163,3 +167,70 @@ def refresh_composite_costs(product_ids):
                 preco_custo=new, preco_custo_total=new, updated_at=timezone.now(),
             )
     return changes
+
+
+def available_stock(products):
+    """`{pk: Availability}`: saldo registrado, limitado pelos componentes marcados.
+
+    Só leitura: `current_stock` nunca é alterado, então o saldo volta sozinho
+    quando o componente é reposto. Uma consulta por nível da ficha técnica,
+    não por produto.
+    """
+    from ..models import Product, ProductComposition
+
+    composite = Product.Format.COM_COMPOSICAO
+    fractional = {
+        Product.UnitType.METRO, Product.UnitType.M2, Product.UnitType.LITRO, Product.UnitType.QUILO,
+    }
+    products = {p.pk: p for p in products if p.pk}
+    known = dict(products)
+    limits = {}
+    frontier = {pk for pk, p in products.items() if p.format == composite}
+    while frontier:
+        found = set()
+        for edge in ProductComposition.objects.filter(
+            parent_id__in=frontier, limits_stock=True, quantity__gt=0,
+        ).select_related('component').order_by('component__name', 'pk'):
+            limits.setdefault(edge.parent_id, []).append(edge)
+            if edge.component_id not in known:
+                known[edge.component_id] = edge.component
+            if edge.component.format == composite:
+                found.add(edge.component_id)
+        frontier = found - limits.keys()
+
+    def resolve(pk, path):
+        product = known[pk]
+        best = Availability(product.current_stock, '')
+        if product.format != composite or len(path) >= MAX_BOM_DEPTH:
+            return best
+        for edge in limits.get(pk, ()):
+            if edge.component_id == pk or edge.component_id in path:
+                continue  # Ciclo.
+            stock = max(resolve(edge.component_id, path | {pk}).quantity, Decimal('0'))
+            step = Decimal('0.01') if product.unit_type in fractional else Decimal('1')
+            possible = (stock / edge.quantity).quantize(step, rounding=ROUND_DOWN)
+            if possible < best.quantity:
+                best = Availability(possible, edge.component.name)
+        return best
+
+    return {pk: resolve(pk, frozenset()) for pk in products}
+
+
+def attach_available_stock(products):
+    """Preenche `available_stock` e `stock_limited_by` em cada produto, para as telas."""
+    products = list(products)
+    stock = available_stock(products)
+    for product in products:
+        product.available_stock, product.stock_limited_by = stock.get(
+            product.pk, Availability(product.current_stock, ''),
+        )
+    return products
+
+
+def stock_limited_products():
+    """Produtos cujo saldo está hoje segurado por um componente marcado."""
+    from ..models import Product
+
+    return [p for p in attach_available_stock(Product.objects.filter(
+        format=Product.Format.COM_COMPOSICAO, compositions__limits_stock=True,
+    ).distinct()) if p.stock_limited_by]
