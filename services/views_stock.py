@@ -36,6 +36,7 @@ from .utils.product_export import to_csv, to_xlsx
 from .utils.stock_links import StockLinkError, link_candidates, link_products, linked_edges
 from .payment_fees import CENT, payment_options
 from core.formatting import decimal_from_display
+from core.tz_utils import local_today
 
 class ManagerRequiredMixin(UserPassesTestMixin):
     def test_func(self):
@@ -173,7 +174,7 @@ def product_export(request, kind):
     }[kind]
     products = filter_products(request.GET).order_by('name', 'pk')
     response = HttpResponse(build(products), content_type=content_type)
-    filename = f'produtos_{timezone.localdate():%Y-%m-%d}.{kind}'
+    filename = f'produtos_{local_today():%Y-%m-%d}.{kind}'
     response['Content-Disposition'] = f'attachment; filename="{filename}"'
     return response
 

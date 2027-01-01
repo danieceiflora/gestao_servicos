@@ -2,7 +2,7 @@ import csv
 from decimal import Decimal as D
 from io import BytesIO, StringIO
 
-from django.test import TestCase
+from django.test import TestCase, override_settings
 from django.urls import reverse
 from django.utils import timezone
 from openpyxl import load_workbook
@@ -348,6 +348,14 @@ class StockLimitTests(TestCase):
         self.assertEqual((kit[value], kit[source], kit[header.index('Estoque')]), (0, 'Chapa', 126))
         filtered = load_workbook(BytesIO(self.export('xlsx', format=COMPOSITE).content)).active
         self.assertEqual(filtered.max_row, 2)
+
+    @override_settings(USE_TZ=False)
+    def test_export_works_with_production_dates(self):
+        """Em produção USE_TZ é False, e timezone.localdate() quebra."""
+        for kind in ('xlsx', 'csv'):
+            response = self.export(kind)
+            self.assertEqual(response.status_code, 200)
+            self.assertRegex(response['Content-Disposition'], rf'produtos_\d{{4}}-\d\d-\d\d\.{kind}')
 
     def test_csv_opens_in_brazilian_excel(self):
         self.product('=SOMA(1;2)', '1234.5', code='007', preco_custo=D('1.10'))
