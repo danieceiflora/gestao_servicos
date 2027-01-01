@@ -1084,11 +1084,12 @@ def sale_pdf(request, number):
 def api_product_stock(request, product_id):
     try:
         product = Product.objects.get(pk=product_id, is_active=True)
+        attach_available_stock([product])
         variants = []
         if product.format == Product.Format.COM_VARIACOES:
             variants = list(product.variants.filter(is_active=True).values('id', 'name', 'current_stock', 'min_stock', 'additional_price'))
         return JsonResponse({
-            'stock': float(product.current_stock),
+            'stock': float(product.available_stock),
             'min_stock': float(product.min_stock),
             'cost': float(product.preco_custo),
             'price': float(product.default_unit_price),

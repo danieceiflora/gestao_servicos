@@ -694,10 +694,31 @@ class Product(models.Model):
     def __str__(self):
         return self.name
 
+    def uses_component_stock(self):
+        """Sem saldo próprio: o estoque é o dos componentes marcados na ficha técnica."""
+        return (
+            self.format == self.Format.COM_COMPOSICAO
+            and self.compositions.filter(limits_stock=True, quantity__gt=0).exclude(component_id=self.pk).exists()
+        )
+
+    def _shift_stock(self, delta):
+        """Soma `delta` ao saldo gravado e devolve o novo saldo.
+
+        Relê o saldo com trava: numa mesma venda o insumo pode ter sido baixado
+        por outro item depois que esta instância foi carregada.
+        """
+        current = Product.objects.select_for_update().values_list('current_stock', flat=True).get(pk=self.pk)
+        self.current_stock = current + delta
+        self.save(update_fields=['current_stock', 'updated_at'])
+        return self.current_stock
+
     def reduce_stock(self, quantity, user=None, reason=None, notes=None, service_order=None,
                      _visited=None, _depth=0):
         """
         Reduz o estoque do produto e, se for composto, reduz também os componentes.
+
+        Quem usa o estoque dos componentes só registra a movimentação: o saldo
+        baixado é o deles.
 
         `_visited`/`_depth` cortam composições circulares (A -> B -> A, ou um
         produto componente de si mesmo), que o banco não impede e que sem a
@@ -709,8 +730,7 @@ class Product(models.Model):
 
         with transaction.atomic():
             # Reduz o estoque do produto principal
-            self.current_stock -= quantity
-            self.save()
+            balance = None if self.uses_component_stock() else self._shift_stock(-quantity)
 
             # Registra a movimentação
             StockMovement.objects.create(
@@ -721,7 +741,7 @@ class Product(models.Model):
                 user=user,
                 notes=notes,
                 service_order=service_order,
-                saldo_apos=self.current_stock,
+                saldo_apos=balance,
             )
 
             # Se for composto, reduz os componentes recursivamente
@@ -754,15 +774,17 @@ class Product(models.Model):
         cancelamento de venda. Passe True nos caminhos de reversão
         (reedição/cancelamento de venda, devolução com restock, cancelamento de
         OS) e mantenha o default False numa ENTRADA de verdade — uma nota de
-        compra de produto acabado não dá entrada nos componentes.
+        compra de produto acabado não dá entrada nos componentes. A exceção é o
+        produto que usa o estoque dos componentes: sem saldo próprio, toda
+        entrada nele vai para os componentes.
         """
         from django.db import transaction
         from .models import StockMovement
         from .utils.bom import MAX_BOM_DEPTH
 
         with transaction.atomic():
-            self.current_stock += quantity
-            self.save()
+            uses_components = self.uses_component_stock()
+            balance = None if uses_components else self._shift_stock(quantity)
 
             StockMovement.objects.create(
                 product=self,
@@ -772,10 +794,10 @@ class Product(models.Model):
                 user=user,
                 notes=notes,
                 service_order=service_order,
-                saldo_apos=self.current_stock,
+                saldo_apos=balance,
             )
 
-            if explode_composition and self.format == self.Format.COM_COMPOSICAO:
+            if (explode_composition or uses_components) and self.format == self.Format.COM_COMPOSICAO:
                 path = (_visited or frozenset()) | {self.pk}
                 if _depth >= MAX_BOM_DEPTH:
                     return
@@ -805,8 +827,8 @@ class ProductComposition(models.Model):
     component = models.ForeignKey(Product, on_delete=models.CASCADE, related_name='used_in_compositions', verbose_name="Componente")
     quantity = models.DecimalField(max_digits=10, decimal_places=2, verbose_name="Quantidade")
     limits_stock = models.BooleanField(
-        default=False, verbose_name="Limita o estoque",
-        help_text="O produto acabado não mostra mais unidades do que este componente permite fabricar.",
+        default=False, verbose_name="Usa o estoque deste componente",
+        help_text="O produto deixa de ter saldo próprio e mostra o que este componente permite fabricar.",
     )
 
     class Meta:
@@ -1097,14 +1119,18 @@ class PurchaseInvoice(models.Model):
 
     def launch(self, user=None):
         """Confirma a nota: dá entrada no estoque, atualiza o custo dos produtos e,
-        se configurado, gera a conta a pagar. Só pode ser chamada em notas RASCUNHO."""
+        se configurado, gera a conta a pagar. Só pode ser chamada em notas RASCUNHO.
+
+        Devolve os nomes dos produtos cujo custo não pôde ser atualizado: os que
+        usam o estoque de mais de um componente."""
         if self.status != self.Status.RASCUNHO:
             raise ValueError("Apenas notas em rascunho podem ser lançadas.")
         if not self.items.exists():
             raise ValueError("A nota não possui itens para lançar.")
 
         from django.db import transaction
-        from .utils.bom import refresh_composite_costs
+        from .utils.bom import refresh_composite_costs, sole_component
+        costed, unresolved = set(), []
         with transaction.atomic():
             for item in self.items.select_related('product'):
                 item.product.increase_stock(
@@ -1113,9 +1139,17 @@ class PurchaseInvoice(models.Model):
                     reason=StockMovement.Reason.COMPRA,
                     notes=f"Nota de Entrada #{self.number or self.pk} - {self.supplier.display_name}",
                 )
-                item.product.preco_custo = item.unit_cost
-                item.product.save(update_fields=['preco_custo'])
-            refresh_composite_costs({item.product_id for item in self.items.all()})
+                product, unit_cost = item.product, item.unit_cost
+                if product.uses_component_stock():
+                    product, per_unit = sole_component(product)
+                    if product is None:
+                        unresolved.append(item.product.name)
+                        continue
+                    unit_cost = (unit_cost / per_unit).quantize(Decimal('0.01'), rounding=ROUND_HALF_UP)
+                product.preco_custo = unit_cost
+                product.save(update_fields=['preco_custo'])
+                costed.add(product.pk)
+            refresh_composite_costs(costed | {item.product_id for item in self.items.all()})
 
             if self.generate_expense and not self.expense_id:
                 total = self.total_value
@@ -1138,6 +1172,7 @@ class PurchaseInvoice(models.Model):
             self.user = user
             self.launched_at = timezone.now()
             self.save()
+        return unresolved
 
     def cancel(self):
         """Cancela uma nota em rascunho. Notas já lançadas não podem ser canceladas

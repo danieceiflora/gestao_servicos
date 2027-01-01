@@ -15,7 +15,7 @@ from django.shortcuts import get_object_or_404, redirect, render
 from django.views.decorators.http import require_POST
 
 from services.models import Product
-from services.utils.bom import explode_bom
+from services.utils.bom import available_stock, explode_bom
 
 from . import services as prod
 from .forms import DeliverForm, ProductionSettingsForm
@@ -147,7 +147,7 @@ def _detail_context(request, order):
                 components.append({
                     'product': component,
                     'required': required,
-                    'stock': component.current_stock,
+                    'stock': available_stock([component])[component.pk].quantity,
                     'reserved': demand.get(component.pk, 0),
                 })
         rows.append({'item': item, 'components': components})

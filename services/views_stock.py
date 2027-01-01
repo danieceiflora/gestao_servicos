@@ -27,8 +27,13 @@ from .utils_nfe_import import (
     _update_product_fiscal,
 )
 from .utils_product_import import parse_bling_rows
-from .utils.bom import attach_available_stock, composites_using, refresh_composite_costs
+from .utils.bom import (
+    attach_available_stock, component_stock_edges, composites_using, exclude_counted_in_components,
+    refresh_composite_costs,
+)
 from .utils.product_bulk import filter_products, filter_stock_status
+from .utils.product_export import to_csv, to_xlsx
+from .utils.stock_links import StockLinkError, link_candidates, link_products, linked_edges
 from .payment_fees import CENT, payment_options
 from core.formatting import decimal_from_display
 
@@ -137,7 +142,7 @@ class ProductListView(LoginRequiredMixin, ListView):
         context = super().get_context_data(**kwargs)
         attach_available_stock(context['products'])
         qs = Product.objects.all()
-        valor_total = qs.aggregate(
+        valor_total = exclude_counted_in_components(qs).aggregate(
             total=Coalesce(Sum(ExpressionWrapper(
                 F('current_stock') * F('preco_custo'),
                 output_field=DecimalField()
@@ -152,7 +157,60 @@ class ProductListView(LoginRequiredMixin, ListView):
         context['selected_status'] = self.request.GET.get('status', '')
         context['selected_source'] = self.request.GET.get('source', '')
         context['registration_sources'] = Product.RegistrationSource.choices
+        context['selected_format'] = self.request.GET.get('format', '')
+        context['formats'] = Product.Format.choices
+        context['has_filters'] = any(value for name, value in self.request.GET.items() if name != 'page')
         return context
+
+
+@login_required
+@user_passes_test(is_manager)
+def product_export(request, kind):
+    """Todos os produtos do filtro de /produtos, não só os da página."""
+    build, content_type = {
+        'xlsx': (to_xlsx, 'application/vnd.openxmlformats-officedocument.spreadsheetml.sheet'),
+        'csv': (to_csv, 'text/csv; charset=utf-8'),
+    }[kind]
+    products = filter_products(request.GET).order_by('name', 'pk')
+    response = HttpResponse(build(products), content_type=content_type)
+    filename = f'produtos_{timezone.localdate():%Y-%m-%d}.{kind}'
+    response['Content-Disposition'] = f'attachment; filename="{filename}"'
+    return response
+
+
+@login_required
+@user_passes_test(is_manager)
+def product_stock_links(request, pk):
+    """Produtos que usam o estoque deste insumo."""
+    component = get_object_or_404(Product, pk=pk)
+    if component.type != Product.Type.MATERIA_PRIMA:
+        messages.error(request, 'Só produtos do tipo Matéria prima podem ceder o estoque a outros.')
+        return redirect('product_edit', pk=pk)
+    typed, errors = {}, []
+    if request.method == 'POST':
+        typed = {
+            int(raw): request.POST.get(f'quantity_{raw}', '')
+            for raw in request.POST.getlist('product') if raw.isascii() and raw.isdigit()
+        }
+        if not typed:
+            errors = ['Selecione ao menos um produto.']
+        else:
+            try:
+                count = link_products(component, {k: decimal_from_display(v) for k, v in typed.items()})
+            except StockLinkError as error:
+                errors = error.errors
+            else:
+                messages.success(request, f'{count} produto{"s" if count > 1 else ""} '
+                                          f'agora usa{"m" if count > 1 else ""} o estoque de {component.name}.')
+                return redirect('product_stock_links', pk=pk)
+    candidates = link_candidates(component)
+    for product in candidates:
+        product.checked = product.pk in typed
+        product.typed_quantity = typed.get(product.pk, '1')
+    return render(request, 'services/product_stock_links.html', {
+        'component': component, 'candidates': candidates, 'linked': linked_edges(component),
+        'suggested_count': sum(p.suggested for p in candidates), 'errors': errors,
+    })
 
 def save_product_form(form, context):
     """Salva produto, ficha técnica/variações e custos dependentes, ou nada.
@@ -218,6 +276,8 @@ class ProductUpdateView(LoginRequiredMixin, ManagerRequiredMixin, UpdateView):
             context['composition_formset'] = ProductCompositionFormSet(instance=self.object)
             context['variant_formset'] = ProductVariantFormSet(instance=self.object)
         attach_available_stock([self.object])
+        context['stock_sources'] = component_stock_edges().filter(
+            parent=self.object.pk).select_related('component').order_by('component__name')
         return context
 
     def form_valid(self, form):
@@ -294,6 +354,8 @@ def product_stock_history(request, pk):
     chart_qs = list(product.movements.order_by('created_at').values(
         'created_at', 'movement_type', 'quantity', 'saldo_apos'
     )[:60])
+    if product.stock_limited_by:
+        chart_qs = []  # Sem saldo próprio: a curva antiga seria de um saldo que não vale mais.
     chart_labels = [m['created_at'].strftime('%d/%m %H:%M') for m in chart_qs]
     chart_data = [float(m['saldo_apos']) if m['saldo_apos'] is not None else None for m in chart_qs]
 
@@ -307,6 +369,8 @@ def product_stock_history(request, pk):
         'chart_data': chart_data,
         'import_items': import_items,
         'bulk_items': bulk_items,
+        'counted_in_components': (
+            product.format == Product.Format.COM_COMPOSICAO and product.compositions.exists()),
     }
     return render(request, 'services/product_stock_history.html', context)
 
@@ -325,6 +389,8 @@ def _build_bling_preview(rows, decisions=None):
     for product in products:
         if product.barcode:
             by_barcode.setdefault(product.barcode, []).append(product)
+
+    uses_components = set(component_stock_edges().values_list('parent_id', flat=True))
 
     seen_bling_ids = set()
     seen_bling_codes = set()
@@ -479,13 +545,16 @@ def _build_bling_preview(rows, decisions=None):
             summary['errors' if structural_errors else 'conflicts'] += 1
             summary['pending'] += 1
         elif product:
-            delta = Decimal(row['stock']) - product.current_stock
+            # Sem saldo próprio: vale o que a planilha traz na linha do insumo.
+            skip_stock = product.pk in uses_components
+            delta = Decimal('0') if skip_stock else Decimal(row['stock']) - product.current_stock
             result.update({
                 'action': 'ATUALIZAR',
                 'base_action': 'CONFLITO' if automatic_problems else 'ATUALIZAR',
                 'details': f'Correspondência por {match_reason}: {product.name}.' + (
                     ' O custo da planilha será ignorado: vem da composição.'
-                    if product.format == Product.Format.COM_COMPOSICAO else ''),
+                    if product.format == Product.Format.COM_COMPOSICAO else '') + (
+                    ' O estoque da planilha será ignorado: vem dos componentes.' if skip_stock else ''),
                 'product_id': product.pk,
                 'local_code': product.code,
                 'stock_delta': str(delta),
@@ -679,7 +748,7 @@ def _apply_bling_import(import_history, user):
         if any(item['campo'] == 'preco_custo' for item in changes):
             cost_changed_ids.add(product.pk)
 
-        desired_stock = Decimal(row['stock'])
+        desired_stock = old_stock if product.uses_component_stock() else Decimal(row['stock'])
         delta = desired_stock - old_stock
         if delta:
             product.current_stock = desired_stock
@@ -1357,8 +1426,7 @@ def purchase_invoice_create(request):
 
                 if action == 'save_and_launch':
                     try:
-                        invoice.launch(user=request.user)
-                        messages.success(request, "Nota de entrada lançada com sucesso — estoque e custo dos produtos atualizados.")
+                        _report_launch(request, invoice.launch(user=request.user))
                     except ValueError as e:
                         messages.error(request, f"Nota salva como rascunho, mas não pôde ser lançada: {e}")
                 else:
@@ -1380,6 +1448,13 @@ def purchase_invoice_create(request):
     })
 
 
+def _report_launch(request, unresolved):
+    messages.success(request, "Nota de entrada lançada com sucesso — estoque e custo dos produtos atualizados.")
+    if unresolved:
+        messages.warning(request, 'Confira o custo dos componentes: a entrada foi para o estoque deles, mas o custo '
+                                  f'da nota não pôde ser repartido em {", ".join(unresolved)}.')
+
+
 class PurchaseInvoiceDetailView(LoginRequiredMixin, ManagerRequiredMixin, DetailView):
     model = PurchaseInvoice
     template_name = 'services/purchase_invoices/purchase_invoice_detail.html'
@@ -1397,8 +1472,7 @@ def purchase_invoice_launch(request, pk):
     invoice = get_object_or_404(PurchaseInvoice, pk=pk)
     if request.method == 'POST':
         try:
-            invoice.launch(user=request.user)
-            messages.success(request, "Nota de entrada lançada com sucesso — estoque e custo dos produtos atualizados.")
+            _report_launch(request, invoice.launch(user=request.user))
         except ValueError as e:
             messages.error(request, str(e))
     return redirect('purchase_invoice_detail', pk=invoice.pk)

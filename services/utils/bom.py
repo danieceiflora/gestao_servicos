@@ -10,11 +10,13 @@ um ciclo vira `RecursionError` em cima de uma venda.
 """
 
 from collections import namedtuple
-from decimal import Decimal, ROUND_DOWN, ROUND_HALF_UP
+from decimal import Decimal, ROUND_FLOOR, ROUND_HALF_UP
+
+from django.db.models import Exists, F, OuterRef
 
 MAX_BOM_DEPTH = 5
 
-# `limited_by`: nome do componente que segura o saldo, ou '' quando vale o registrado.
+# `limited_by`: nome do componente de onde vem o saldo, ou '' quando vale o registrado.
 Availability = namedtuple('Availability', 'quantity limited_by')
 
 
@@ -169,14 +171,55 @@ def refresh_composite_costs(product_ids):
     return changes
 
 
-def available_stock(products):
-    """`{pk: Availability}`: saldo registrado, limitado pelos componentes marcados.
+def component_stock_edges():
+    """Arestas marcadas em "Usa o estoque deste componente", sem autorreferência."""
+    from ..models import Product, ProductComposition
 
-    Só leitura: `current_stock` nunca é alterado, então o saldo volta sozinho
-    quando o componente é reposto. Uma consulta por nível da ficha técnica,
-    não por produto.
+    return ProductComposition.objects.filter(
+        parent__format=Product.Format.COM_COMPOSICAO, limits_stock=True, quantity__gt=0,
+    ).exclude(component=F('parent'))
+
+
+def exclude_counted_in_components(queryset):
+    """Tira do valor em estoque quem tem ficha técnica.
+
+    Os componentes só saem do estoque na venda do acabado; até lá o material já
+    está contado neles, e somar o acabado contaria duas vezes.
     """
     from ..models import Product, ProductComposition
+
+    return queryset.exclude(
+        Exists(ProductComposition.objects.filter(parent=OuterRef('pk'))),
+        format=Product.Format.COM_COMPOSICAO,
+    )
+
+
+def sole_component(product):
+    """`(insumo, quantidade)` quando a ficha tem um só componente em todos os níveis.
+
+    `(None, None)` quando há mais de um, e o custo de compra não tem como ser
+    repartido.
+    """
+    per_unit, seen = Decimal('1'), set()
+    while product.format == product.Format.COM_COMPOSICAO:
+        edges = list(product.compositions.select_related('component')[:2])
+        if len(edges) != 1 or product.pk in seen or edges[0].quantity <= 0:
+            return None, None
+        seen.add(product.pk)
+        per_unit *= edges[0].quantity
+        product = edges[0].component
+    return product, per_unit
+
+
+def available_stock(products):
+    """`{pk: Availability}`: o saldo que as telas mostram.
+
+    Um produto com componentes marcados não tem saldo próprio: mostra o que o
+    mais escasso deles permite fabricar, e o registrado é ignorado. Os demais
+    mostram o registrado. Só leitura, com uma consulta por nível da ficha
+    técnica, não por produto.
+    """
+    from ..models import Product
 
     composite = Product.Format.COM_COMPOSICAO
     fractional = {
@@ -184,34 +227,41 @@ def available_stock(products):
     }
     products = {p.pk: p for p in products if p.pk}
     known = dict(products)
-    limits = {}
+    sources = {}
     frontier = {pk for pk, p in products.items() if p.format == composite}
     while frontier:
         found = set()
-        for edge in ProductComposition.objects.filter(
-            parent_id__in=frontier, limits_stock=True, quantity__gt=0,
+        for edge in component_stock_edges().filter(
+            parent_id__in=frontier,
         ).select_related('component').order_by('component__name', 'pk'):
-            limits.setdefault(edge.parent_id, []).append(edge)
+            sources.setdefault(edge.parent_id, []).append(edge)
             if edge.component_id not in known:
                 known[edge.component_id] = edge.component
             if edge.component.format == composite:
                 found.add(edge.component_id)
-        frontier = found - limits.keys()
+        frontier = found - sources.keys()
+
+    def possible(product, edge, path):
+        stock = resolve(edge.component_id, path).quantity
+        if product.unit_type in fractional:
+            if edge.quantity == 1:
+                return stock  # Igual ao insumo, sem arredondar.
+            step = Decimal('0.01')
+        else:
+            step = Decimal('1')
+        return (stock / edge.quantity).quantize(step, rounding=ROUND_FLOOR)
 
     def resolve(pk, path):
         product = known[pk]
-        best = Availability(product.current_stock, '')
-        if product.format != composite or len(path) >= MAX_BOM_DEPTH:
-            return best
-        for edge in limits.get(pk, ()):
-            if edge.component_id == pk or edge.component_id in path:
-                continue  # Ciclo.
-            stock = max(resolve(edge.component_id, path | {pk}).quantity, Decimal('0'))
-            step = Decimal('0.01') if product.unit_type in fractional else Decimal('1')
-            possible = (stock / edge.quantity).quantize(step, rounding=ROUND_DOWN)
-            if possible < best.quantity:
-                best = Availability(possible, edge.component.name)
-        return best
+        path = path | {pk}
+        if product.format == composite and len(path) <= MAX_BOM_DEPTH:
+            options = [
+                Availability(possible(product, edge, path), edge.component.name)
+                for edge in sources.get(pk, ()) if edge.component_id not in path  # Ciclo.
+            ]
+            if options:
+                return min(options, key=lambda option: option.quantity)
+        return Availability(product.current_stock, '')
 
     return {pk: resolve(pk, frozenset()) for pk in products}
 
@@ -228,9 +278,9 @@ def attach_available_stock(products):
 
 
 def stock_limited_products():
-    """Produtos cujo saldo está hoje segurado por um componente marcado."""
+    """Produtos sem saldo próprio, com o disponível já calculado."""
     from ..models import Product
 
     return [p for p in attach_available_stock(Product.objects.filter(
-        format=Product.Format.COM_COMPOSICAO, compositions__limits_stock=True,
-    ).distinct()) if p.stock_limited_by]
+        pk__in=component_stock_edges().values('parent_id'),
+    )) if p.stock_limited_by]

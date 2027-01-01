@@ -28,6 +28,19 @@
                 <i data-lucide="upload" class="h-4 w-4"></i>
                 Importar
             </a>
+            {% if user.is_manager %}
+            <details class="relative" id="export-menu">
+                <summary class="inline-flex min-h-11 w-full cursor-pointer list-none items-center justify-center gap-2 px-3 sm:px-5 py-3 bg-white text-slate-700 font-bold rounded-2xl hover:bg-slate-50 transition-all border border-slate-200 shadow-sm text-sm">
+                    <i data-lucide="download" class="h-4 w-4"></i>
+                    Exportar
+                </summary>
+                <div class="absolute right-0 z-20 mt-2 w-56 rounded-2xl border border-slate-200 bg-white p-2 shadow-lg">
+                    <p class="px-3 py-1 text-xs text-slate-500">{{ paginator.count }} produto{{ paginator.count|pluralize }} {% if has_filters %}do filtro{% else %}no total{% endif %}</p>
+                    <a href="{% url 'product_export' 'xlsx' %}{% querystring page=None %}" class="flex min-h-11 items-center rounded-xl px-3 text-sm font-semibold text-slate-700 hover:bg-slate-50">Excel (.xlsx)</a>
+                    <a href="{% url 'product_export' 'csv' %}{% querystring page=None %}" class="flex min-h-11 items-center rounded-xl px-3 text-sm font-semibold text-slate-700 hover:bg-slate-50">CSV</a>
+                </div>
+            </details>
+            {% endif %}
             <a href="{% url 'stock_movement_create' %}" class="inline-flex min-h-11 items-center justify-center gap-2 px-3 sm:px-5 py-3 bg-amber-500 text-white font-bold rounded-2xl hover:bg-amber-600 transition-all shadow-md shadow-amber-100 active:scale-95 text-sm">
                 <i data-lucide="arrow-left-right" class="h-4 w-4"></i>
                 Movimentar
@@ -102,6 +115,10 @@
                 <option value="low" {% if selected_status == 'low' %}selected{% endif %}>⚠️ Abaixo do mínimo</option>
                 <option value="zero" {% if selected_status == 'zero' %}selected{% endif %}>🔴 Zerados</option>
             </select>
+            <select name="format" aria-label="Formato" class="px-4 py-3 bg-slate-50 border border-slate-100 rounded-2xl text-sm font-medium focus:ring-2 focus:ring-slate-900 focus:border-slate-900 transition-all">
+                <option value="">Todos os formatos</option>
+                {% for value, label in formats %}<option value="{{ value }}" {% if selected_format == value %}selected{% endif %}>{{ label }}</option>{% endfor %}
+            </select>
             <select name="source" class="px-4 py-3 bg-slate-50 border border-slate-100 rounded-2xl text-sm font-medium">
                 <option value="">Todas as origens</option>
                 {% for value, label in registration_sources %}<option value="{{ value }}" {% if selected_source == value %}selected{% endif %}>{{ label }}</option>{% endfor %}
@@ -109,7 +126,7 @@
             <button type="submit" class="px-6 py-3 bg-slate-900 text-white font-bold rounded-2xl hover:bg-slate-800 transition-all text-sm">
                 Filtrar
             </button>
-            {% if request.GET.search or request.GET.category or request.GET.status or request.GET.source %}
+            {% if has_filters %}
             <a href="{% url 'product_list' %}" class="px-4 py-3 text-slate-400 hover:text-slate-600 transition-all flex items-center justify-center rounded-2xl hover:bg-slate-100" title="Limpar filtros">
                 <i data-lucide="x-circle" class="h-5 w-5"></i>
             </a>

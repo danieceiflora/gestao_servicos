@@ -17,7 +17,7 @@ from .views_stock import is_manager
 PAGE_SIZE = 50
 PREVIEW_ROWS = 100
 FILTER_PARAMS = (
-    'search', 'category', 'supplier', 'type', 'status', 'source', 'active',
+    'search', 'category', 'supplier', 'format', 'type', 'status', 'source', 'active',
     'price_min', 'price_max', 'missing',
 )
 
@@ -43,7 +43,6 @@ def _build_rows(products, fields, choices):
             'product': product, 'id': str(product.pk), 'cells': cells,
             'price': bulk.format_decimal(product.default_unit_price),
             'stock': bulk.format_decimal(product.available_stock, 0),
-            'registered_stock': bulk.format_decimal(product.current_stock, 0),
         })
     return rows
 
@@ -80,6 +79,7 @@ def product_bulk_edit(request):
         'filters': filters,
         'categories': ProductCategory.objects.order_by('name'),
         'suppliers': Supplier.objects.order_by('name'),
+        'formats': Product.Format.choices,
         'types': Product.Type.choices,
         'sources': Product.RegistrationSource.choices,
         'config': {

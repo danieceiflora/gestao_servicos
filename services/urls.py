@@ -1,4 +1,4 @@
-from django.urls import path
+from django.urls import path, re_path
 from . import views_pos_payments
 from . import views
 from . import notifications
@@ -114,6 +114,8 @@ urlpatterns = [
     
     # --- ESTOQUE ---
     path('produtos/', views_stock.ProductListView.as_view(), name='product_list'),
+    re_path(r'^produtos/exportar/(?P<kind>xlsx|csv)/$', views_stock.product_export, name='product_export'),
+    path('produtos/<int:pk>/usam-este-estoque/', views_stock.product_stock_links, name='product_stock_links'),
     path('produtos/novo/', views_stock.ProductCreateView.as_view(), name='product_create'),
     path('produtos/edicao-em-massa/', views_product_bulk.product_bulk_edit, name='product_bulk_edit'),
     path('produtos/edicao-em-massa/previa/', views_product_bulk.product_bulk_preview, name='product_bulk_preview'),

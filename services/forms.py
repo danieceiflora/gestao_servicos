@@ -907,6 +907,12 @@ class ProductForm(forms.ModelForm):
             'aliquota_ibpt_mun': forms.NumberInput(attrs={'class': 'w-full px-4 py-3 rounded-xl border border-slate-200 focus:ring-2 focus:ring-blue-500 focus:border-blue-500 outline-none transition-all', 'step': '0.01'}),
         }
 
+    def __init__(self, *args, **kwargs):
+        super().__init__(*args, **kwargs)
+        # Sem saldo próprio: a tela mostra o dos componentes, e o registrado fica como está.
+        if self.instance.pk and self.instance.uses_component_stock():
+            self.fields['current_stock'].disabled = True
+
 
 class ProductQuickPriceForm(forms.ModelForm):
     """Só os preços, para o modal de componentes. Custo de composto é calculado."""

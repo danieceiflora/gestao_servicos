@@ -119,14 +119,14 @@ async function loadProductInfo() {
     try {
         const res = await fetch(`/produtos/${id}/precos/`);
         const data = await res.json();
-        currentStock = data.current_stock;
+        currentStock = data.available_stock;
         minStock     = data.min_stock;
 
-        ctxSaldo.textContent  = fmt(data.current_stock);
+        ctxSaldo.textContent  = fmt(data.available_stock);
         ctxUnit.textContent   = data.unit_type;
         const available = document.getElementById('ctx-available');
         available.classList.toggle('hidden', !data.stock_limited_by);
-        available.textContent = `Disponível: ${fmt(data.available_stock)}, limitado por ${data.stock_limited_by}`;
+        available.textContent = `Estoque de ${data.stock_limited_by}. O lançamento vai para os componentes.`;
         ctxMinimo.textContent = data.min_stock > 0 ? fmt(data.min_stock) : '—';
 
         updatePreview();

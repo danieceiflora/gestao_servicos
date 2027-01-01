@@ -1022,7 +1022,7 @@
             const exceeds = !!stock && wanted[productId(row)] > parseFloat(stock.stock);
             warning.classList.toggle('hidden', !exceeds);
             warning.textContent = exceeds
-                ? `Acima do disponível (${parseFloat(stock.stock).toLocaleString('pt-BR')})${stock.limitedBy ? `, limitado por ${stock.limitedBy}` : ''}`
+                ? `Acima do disponível (${parseFloat(stock.stock).toLocaleString('pt-BR')})${stock.limitedBy ? `, estoque de ${stock.limitedBy}` : ''}`
                 : '';
         });
     }

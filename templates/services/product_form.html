@@ -34,6 +34,10 @@
             {% endif %}
         </div>
 
+        {% if object.type == 'MATERIA_PRIMA' %}
+        <a href="{% url 'product_stock_links' object.pk %}" class="ui-button ui-button-secondary my-4"><i data-lucide="link" class="h-4 w-4"></i>Produtos que usam este estoque</a>
+        {% endif %}
+
         {# Main Card #}
         <div class="bg-white rounded-xl shadow-sm border border-slate-200 overflow-hidden">
 
@@ -241,7 +245,7 @@
                                 </div>
                                 <label class="mt-3 flex min-h-11 items-center gap-2 border-t border-slate-100 text-sm text-slate-700">
                                     {{ cform.limits_stock }}
-                                    <span><strong>Limita o estoque</strong>: o produto não mostra mais unidades do que este componente permite fabricar</span>
+                                    <span><strong>Usa o estoque deste componente</strong>: o produto deixa de ter saldo próprio e mostra o que este componente permite fabricar</span>
                                 </label>
                             </div>
                             {% endfor %}
@@ -290,7 +294,7 @@
                                 </div>
                                 <label class="mt-3 flex min-h-11 items-center gap-2 border-t border-slate-100 text-sm text-slate-700">
                                     {{ composition_formset.empty_form.limits_stock }}
-                                    <span><strong>Limita o estoque</strong>: o produto não mostra mais unidades do que este componente permite fabricar</span>
+                                    <span><strong>Usa o estoque deste componente</strong>: o produto deixa de ter saldo próprio e mostra o que este componente permite fabricar</span>
                                 </label>
                             </div>
                         </template>
@@ -430,10 +434,15 @@
 
                         <div class="space-y-2">
                             <label for="{{ form.current_stock.id_for_label }}" class="text-sm font-bold text-slate-700">Estoque Atual</label>
+                            {% if object.stock_limited_by %}
+                            <input type="text" id="{{ form.current_stock.id_for_label }}" value="{{ object.available_stock|floatformat:"-2" }}" disabled class="w-full px-4 py-3 rounded-xl border border-slate-200 bg-slate-50 font-mono font-bold text-slate-600">
+                            <p class="text-sm text-slate-600">Vem do estoque de {% for edge in stock_sources %}{% if not forloop.first %}, {% endif %}<a href="{% url 'product_edit' edge.component_id %}" class="font-semibold text-blue-700 underline">{{ edge.component.name }}</a>{% endfor %}. Ajuste o saldo por lá.</p>
+                            {% else %}
                             <div class="[&>input]:font-mono [&>input]:font-bold">
                                 {{ form.current_stock }}
                             </div>
                             <p class="text-[10px] text-slate-500 italic">Ajuste de saldo manual.</p>
+                            {% endif %}
                         </div>
 
                         <div class="space-y-2">
@@ -472,9 +481,6 @@
                                 {{ object.available_stock }} {{ object.get_unit_type_display }}
                             </span>
                         </div>
-                        {% if object.stock_limited_by %}
-                        <p class="mt-2 text-sm text-slate-600">Disponível: <strong>{{ object.available_stock|floatformat:"-2" }}</strong>, limitado por {{ object.stock_limited_by }}. Registrado: {{ object.current_stock|floatformat:"-2" }}.</p>
-                        {% endif %}
                         <a href="{% url 'product_stock_history' object.pk %}" class="inline-flex items-center gap-1.5 text-xs text-blue-600 hover:underline mt-2 font-medium">
                             <i data-lucide="history" class="h-3 w-3"></i> Ver histórico completo
                         </a>

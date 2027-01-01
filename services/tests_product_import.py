@@ -425,6 +425,22 @@ class BlingImportFlowTests(TestCase):
         changed = {change['campo'] for change in ImportItem.objects.get(import_history=history).changes}
         self.assertEqual(changed, {'default_unit_price'})
 
+    def test_stock_of_product_using_component_is_ignored(self):
+        self.confirm(self.upload_preview([sample_row()]))
+        kit = Product.objects.get(name='Produto Bling')
+        registered = kit.current_stock
+        component = Product.objects.create(name='Chapa', current_stock='40')
+        ProductComposition.objects.create(parent=kit, component=component, quantity=1, limits_stock=True)
+        Product.objects.filter(pk=kit.pk).update(format=Product.Format.COM_COMPOSICAO)
+        movements = StockMovement.objects.count()
+
+        history = self.upload_preview([sample_row(**{'Estoque': '5,00'})], nonce=b'2')
+        self.assertContains(self.client.get(reverse('product_import_review', args=[history.pk])),
+                            'O estoque da planilha será ignorado')
+        self.confirm(history)
+        kit.refresh_from_db()
+        self.assertEqual((kit.current_stock, StockMovement.objects.count()), (registered, movements))
+
     def test_update_keeps_variations_and_still_updates_cost(self):
         self.confirm(self.upload_preview([sample_row()]))
         Product.objects.update(format=Product.Format.COM_VARIACOES)

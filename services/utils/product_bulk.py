@@ -138,7 +138,7 @@ def _filter_decimal(value):
 def filter_stock_status(qs, status):
     """Situação pelo saldo disponível, não pelo registrado.
 
-    Os poucos produtos segurados por um componente são classificados em Python;
+    Os produtos que usam o estoque de um componente são classificados em Python;
     os demais, no banco.
     """
     limited = stock_limited_products()
@@ -160,6 +160,8 @@ def filter_products(params, queryset=None):
     search = (params.get('search') or '').strip()
     if search:
         qs = qs.filter(Q(name__icontains=search) | Q(code__icontains=search))
+    if params.get('format') in Product.Format.values:
+        qs = qs.filter(format=params.get('format'))
     for param in ('category', 'supplier'):
         try:
             # Categoria usa pk inteiro; fornecedor, UUID.

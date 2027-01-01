@@ -1,0 +1,132 @@
+{% extends "base.html" %}
+{% load l10n %}
+{% block title %}Produtos que usam o estoque de {{ component.name }}{% endblock %}
+
+{% block content %}
+<div class="mx-auto max-w-5xl space-y-4 pb-24">
+    <header class="ui-page-header">
+        <div class="ui-page-title-group">
+            <div class="ui-page-icon"><i data-lucide="link" class="h-5 w-5"></i></div>
+            <div>
+                <h1 class="ui-page-title">Produtos que usam este estoque</h1>
+                <p class="ui-page-subtitle">{{ component.name }}, saldo {{ component.available_stock|floatformat:"-2" }} {{ component.get_unit_type_display }}</p>
+            </div>
+        </div>
+        <a href="{% url 'product_edit' component.pk %}" class="ui-button ui-button-secondary"><i data-lucide="arrow-left" class="h-4 w-4"></i>Voltar</a>
+    </header>
+
+    {% if errors %}
+    <div role="alert" class="rounded-xl border border-red-200 bg-red-50 p-4 text-sm text-red-700">
+        <p class="font-bold">Nada foi ligado. Corrija e tente de novo:</p>
+        {% for error in errors %}<p>{{ error }}</p>{% endfor %}
+    </div>
+    {% endif %}
+
+    {% if component.preco_custo == 0 %}
+    <div class="rounded-xl border border-amber-200 bg-amber-50 p-4 text-sm text-amber-800">
+        <strong>{{ component.name }} está com custo zero.</strong> O custo dos produtos ligados passa a ser calculado por ele e ficaria zero também.
+        <a href="{% url 'product_edit' component.pk %}" class="font-semibold underline">Preencher o custo antes</a>
+    </div>
+    {% endif %}
+
+    {% if linked %}
+    <section class="ui-card p-4">
+        <h2 class="text-base font-bold text-slate-900">Já ligados ({{ linked|length }})</h2>
+        <ul class="mt-2 divide-y divide-slate-100">
+            {% for edge in linked %}
+            <li class="flex items-center justify-between gap-3 py-2 text-sm">
+                <span class="min-w-0 text-slate-700">{{ edge.parent.name }} <span class="text-slate-500">usa {{ edge.quantity|floatformat:"-2" }}</span></span>
+                <a href="{% url 'product_edit' edge.parent_id %}#componentes" class="shrink-0 font-semibold text-blue-700 underline">Alterar</a>
+            </li>
+            {% endfor %}
+        </ul>
+    </section>
+    {% endif %}
+
+    <form method="post" id="link-form" class="ui-card p-4">
+        {% csrf_token %}
+        <h2 class="text-base font-bold text-slate-900">Ligar produtos</h2>
+        <p class="mt-1 text-sm text-slate-600">Marque os produtos feitos com este material. Eles passam a mostrar o saldo dele, e o valor é contado só aqui.</p>
+        <div class="mt-3 flex flex-col gap-3 sm:flex-row sm:items-end">
+            <div class="flex-1">
+                <label class="ui-label" for="link-search">Buscar</label>
+                <input id="link-search" type="search" placeholder="Nome ou código" autocomplete="off" class="ui-input">
+            </div>
+            <button type="button" id="link-all" class="ui-button ui-button-secondary">Marcar os listados</button>
+        </div>
+        <p id="link-hint" class="mt-3 text-sm text-slate-600">{% if suggested_count %}Mostrando {{ suggested_count }} com o mesmo saldo, sem contar os centavos. Para ver os outros, use a busca.{% else %}Nenhum produto com o mesmo saldo. Use a busca para encontrar.{% endif %}</p>
+
+        <ul class="mt-2 divide-y divide-slate-100" id="link-list">
+            {% for product in candidates %}
+            <li data-row data-suggested="{{ product.suggested|yesno:'1,0' }}" data-search="{{ product.name|lower }} {{ product.code|default:''|lower }}" class="flex-col gap-2 py-3 sm:flex-row sm:items-center {% if product.suggested or product.checked %}flex{% else %}hidden{% endif %}">
+                <label class="flex min-h-11 min-w-0 flex-1 items-center gap-3">
+                    <input type="checkbox" name="product" value="{{ product.pk|unlocalize }}" {% if product.checked %}checked{% endif %} class="h-5 w-5 shrink-0 rounded border-slate-300">
+                    <span class="min-w-0">
+                        <span class="block text-sm font-semibold text-slate-900">{{ product.name }}</span>
+                        <span class="block text-xs text-slate-500">{% if product.code %}{{ product.code }} · {% endif %}{{ product.get_type_display }} · saldo {{ product.available_stock|floatformat:"-2" }} · custo hoje R$ {{ product.preco_custo|floatformat:2 }}{% if product.has_components %} · já tem outros componentes{% endif %}</span>
+                    </span>
+                </label>
+                <label class="flex items-center gap-2 text-sm text-slate-600">usa
+                    <input type="text" inputmode="decimal" size="6" name="quantity_{{ product.pk|unlocalize }}" value="{{ product.typed_quantity }}" aria-label="Quantidade de {{ component.name }} usada em {{ product.name }}" class="ui-input w-24 text-right">
+                    por {{ product.get_unit_type_display }}
+                </label>
+            </li>
+            {% endfor %}
+        </ul>
+
+        <div class="mt-4 flex items-center justify-between gap-3 border-t border-slate-100 pt-4">
+            <strong id="link-count" class="text-sm text-slate-900" aria-live="polite"></strong>
+            <button type="submit" id="link-submit" class="ui-button ui-button-primary">Ligar selecionados</button>
+        </div>
+    </form>
+</div>
+{% endblock %}
+
+{% block extra_js %}
+<script>
+(() => {
+    const rows = [...document.querySelectorAll('[data-row]')];
+    const box = row => row.querySelector('[name="product"]');
+    const search = document.getElementById('link-search');
+    const fold = text => text.normalize('NFD').replace(/[\u0300-\u036f]/g, '').toLowerCase();
+    const visible = () => rows.filter(row => !row.classList.contains('hidden'));
+    rows.forEach(row => { row.searchText = fold(row.dataset.search); });
+
+    function refreshCount() {
+        const count = rows.filter(row => box(row).checked).length;
+        document.getElementById('link-count').textContent =
+            count ? `${count} selecionado${count > 1 ? 's' : ''}` : 'Nenhum selecionado';
+        document.getElementById('link-submit').disabled = !count;
+    }
+    // Marcados continuam à vista, para conferir antes de ligar.
+    function filterRows() {
+        const words = fold(search.value.trim()).split(/\s+/).filter(Boolean);
+        rows.forEach(row => {
+            const match = words.length ? words.every(word => row.searchText.includes(word)) : row.dataset.suggested === '1';
+            const show = match || box(row).checked;
+            row.classList.toggle('hidden', !show);
+            row.classList.toggle('flex', show);
+        });
+        document.getElementById('link-hint').classList.toggle('hidden', words.length > 0);
+    }
+    search.addEventListener('input', filterRows);
+    search.addEventListener('keydown', event => { if (event.key === 'Enter') event.preventDefault(); });
+    document.getElementById('link-list').addEventListener('change', refreshCount);
+    document.getElementById('link-all').addEventListener('click', () => {
+        visible().forEach(row => { box(row).checked = true; });
+        refreshCount();
+    });
+    // Só os marcados viajam: a lista inteira passaria do limite de campos do servidor.
+    document.getElementById('link-form').addEventListener('submit', () => {
+        rows.filter(row => !box(row).checked).forEach(row => {
+            row.querySelectorAll('input').forEach(input => { input.disabled = true; });
+        });
+    });
+    window.addEventListener('pageshow', () => {
+        rows.forEach(row => row.querySelectorAll('input').forEach(input => { input.disabled = false; }));
+        refreshCount();
+    });
+    refreshCount();
+})();
+</script>
+{% endblock %}
