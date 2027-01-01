@@ -6274,9 +6274,19 @@
       max-width: calc(var(--spacing) * 72);
     }
   }
+  .md\:min-w-24 {
+    @media (width >= 48rem) {
+      min-width: calc(var(--spacing) * 24);
+    }
+  }
   .md\:min-w-56 {
     @media (width >= 48rem) {
       min-width: calc(var(--spacing) * 56);
+    }
+  }
+  .md\:basis-full {
+    @media (width >= 48rem) {
+      flex-basis: 100%;
     }
   }
   .md\:-translate-x-12 {
@@ -6319,6 +6329,11 @@
   .md\:flex-row {
     @media (width >= 48rem) {
       flex-direction: row;
+    }
+  }
+  .md\:flex-wrap {
+    @media (width >= 48rem) {
+      flex-wrap: wrap;
     }
   }
   .md\:items-center {
